@@ -1,0 +1,4 @@
+# Instaladas pelo iniciar_agente.bat em agente/_libs com o Python do QGIS.
+# GDAL, NumPy e PyQGIS vêm da própria instalação do QGIS 3.44.
+fastapi>=0.110,<1
+uvicorn>=0.29,<1

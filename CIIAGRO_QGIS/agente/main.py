@@ -1,0 +1,403 @@
+"""Agente local CIIAGRO_QGIS — serviço FastAPI que integra a plataforma PIHDE-CE ao QGIS.
+
+Uso (Windows): iniciar_agente.bat   ·   diagnóstico: diagnostico_qgis.bat
+Uso direto:    python agente/main.py [--porta 8765] [--diagnostico] [--tunel] [--sem-navegador]
+
+Segurança:
+- escuta somente em 127.0.0.1; verificação do cabeçalho Host (anti DNS-rebinding);
+- token Bearer obrigatório em todas as rotas, exceto /health e a interface /app;
+- CORS restrito às origens configuradas;
+- processos sem shell, caminhos validados contra as pastas autorizadas.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import secrets
+import sys
+import tempfile
+import threading
+import webbrowser
+import zipfile
+from pathlib import Path
+
+AQUI = Path(__file__).resolve().parent
+sys.path.insert(0, str(AQUI / "_libs"))   # dependências instaladas pelo iniciar_agente.bat
+sys.path.insert(0, str(AQUI.parent))
+
+from fastapi import Depends, FastAPI, HTTPException, Request  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse  # noqa: E402
+from pydantic import BaseModel, Field  # noqa: E402
+
+from agente import __version__, config, qgis_detect, validacao  # noqa: E402
+from agente import pipeline, tunel  # noqa: E402
+from agente.jobs import Gerenciador  # noqa: E402
+
+CFG = config.carregar()
+HOSTS = set(CFG["hosts_permitidos"])
+ORIGENS = list(CFG["origens_permitidas"]) + list(CFG["tunel"].get("origens_remotas") or [])
+ESTADO = {"tunel": None}
+
+app = FastAPI(title="Agente CIIAGRO_QGIS", version=__version__,
+              description="Integração da plataforma PIHDE-CE com o QGIS (qgis_process) — NDWI/Otsu")
+app.add_middleware(CORSMiddleware, allow_origins=ORIGENS, allow_credentials=False,
+                   allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"], max_age=600)
+
+
+@app.middleware("http")
+async def verificar_host(request: Request, call_next):
+    host = (request.headers.get("host") or "").split(":")[0].lower()
+    if host not in HOSTS:
+        return JSONResponse({"detail": "Host não autorizado"}, status_code=403)
+    return await call_next(request)
+
+
+def autenticar(request: Request):
+    h = request.headers.get("authorization", "")
+    tok = h[7:] if h.lower().startswith("bearer ") else ""
+    if not tok or not secrets.compare_digest(tok, CFG["token"]):
+        raise HTTPException(401, "Token ausente ou inválido", headers={"WWW-Authenticate": "Bearer"})
+
+
+AUT = [Depends(autenticar)]
+GER: Gerenciador | None = None
+
+
+def ger() -> Gerenciador:
+    global GER
+    if GER is None:
+        GER = Gerenciador()
+    return GER
+
+
+def erro_validacao(fn):
+    try:
+        return fn()
+    except validacao.ErroValidacao as e:
+        raise HTTPException(422, str(e))
+    except FileNotFoundError as e:
+        raise HTTPException(404, f"Não encontrado: {e}")
+    except KeyError as e:
+        raise HTTPException(422, f"Parâmetro obrigatório ausente: {e}")
+
+
+# ------------------------------------------------------------------ modelos
+class ReqNDWI(BaseModel):
+    sensor: str = Field("landsat8_9_oli", description="landsat8_9_oli | landsat7_etm | landsat4_5_tm | landsat2_mss | "
+                                                       "sentinel2_msi | personalizado")
+    verde: str
+    nir: str | None = None
+    nir_b6: str | None = None
+    nir_b7: str | None = None
+    variante_mss: str = Field("ambas", pattern="^(B6|B7|ambas)$")
+    variante_principal: str = Field("B4B7", pattern="^(B4B6|B4B7)$")
+    mtl: str | None = None
+    escala: float | None = Field(None, gt=0, lt=1e3)
+    offset: float | None = Field(None, gt=-1e3, lt=1e3)
+    nodata_entrada: float | None = None
+    classes_histograma: int = Field(256, ge=32, le=4096)
+    faixa_limiar: list[float] | None = Field(None, min_length=2, max_length=2)
+    limiar_manual: float | None = Field(None, ge=-1, le=1)
+    area_minima_ha: float = Field(0.5, ge=0, le=1e5)
+    oito_vizinhos: bool = True
+
+
+class ReqOtsu(BaseModel):
+    resultado_ndwi: str | None = None
+    ndwi: str | None = None
+    classes_histograma: int = Field(256, ge=32, le=4096)
+    faixa_limiar: list[float] | None = Field(None, min_length=2, max_length=2)
+    limiar_manual: float | None = Field(None, ge=-1, le=1)
+
+
+class ReqMascara(ReqOtsu):
+    limiar: float | str | None = "otsu"
+    area_minima_ha: float = Field(0.5, ge=0, le=1e5)
+    oito_vizinhos: bool = True
+
+
+class ReqVetor(BaseModel):
+    resultado_mascara: str | None = None
+    mascara: str | None = None
+    oito_vizinhos: bool = True
+
+
+class ReqTerritorial(ReqVetor):
+    resultado_vetores: str | None = None
+    vetores: str | None = None
+
+
+class ReqConfigQgis(BaseModel):
+    caminho: str = Field(..., max_length=1024)
+
+
+def _limpo(m: BaseModel) -> dict:
+    d = m.model_dump(exclude_none=True)
+    if isinstance(d.get("limiar"), str) and d["limiar"] != "otsu":
+        try:
+            d["limiar"] = float(d["limiar"])
+        except ValueError:
+            raise HTTPException(422, "limiar deve ser número ou 'otsu'")
+    return d
+
+
+def _submeter(tipo, params, fn, pre=None):
+    if pre:
+        erro_validacao(pre)  # valida antes de enfileirar (erros voltam na própria requisição)
+    t = ger().submeter(tipo, params, fn)
+    return JSONResponse({"job_id": t.id, "estado": t.estado, "acompanhar": f"/processing/jobs/{t.id}"}, status_code=202)
+
+
+# ------------------------------------------------------------------ rotas
+@app.get("/")
+def raiz():
+    return RedirectResponse("/app")
+
+
+@app.get("/app", response_class=HTMLResponse)
+def interface(request: Request):
+    """Plataforma PIHDE-CE servida pelo agente (modo de desenvolvimento local)."""
+    f = config.RAIZ_AGENTE / "web" / "plataforma.html"
+    if not f.exists():
+        return HTMLResponse("<h1>web/plataforma.html não encontrado</h1>", status_code=404)
+    html = f.read_text(encoding="utf-8")
+    host = (request.headers.get("host") or "").split(":")[0].lower()
+    boot = ""
+    if ESTADO["tunel"] is None and host in ("127.0.0.1", "localhost"):
+        # injeta o token apenas para a página local (mesma origem); nunca no modo túnel
+        d = json.dumps({"base": "", "token": CFG["token"], "modo": "local", "versao": __version__})
+        boot = f"<script>window.__AGENTE_QGIS={d};</script>"
+    if not html.lstrip().lower().startswith("<!doctype"):
+        # o arquivo da plataforma é o corpo publicado no Artifact: envolve num documento completo
+        html = ('<!doctype html><html lang="pt-BR"><meta charset="utf-8">'
+                '<meta name="viewport" content="width=device-width, initial-scale=1">' + boot + html + "</html>")
+    elif boot:
+        i = html.lower().find("<head>")
+        html = html[:i + 6] + boot + html[i + 6:] if i >= 0 else boot + html
+    return HTMLResponse(html, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+                                       "X-Content-Type-Options": "nosniff"})
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "servico": "agente-ciiagro-qgis", "versao": __version__,
+            "qgis_configurado": bool(CFG.get("qgis_process")), "qgis_versao": CFG.get("qgis_versao")}
+
+
+@app.get("/qgis/version", dependencies=AUT)
+def qgis_version():
+    try:
+        exe = qgis_detect.exe_atual()
+        v = qgis_detect.versao(exe)
+        return {"executavel": Path(exe).name, "versao": v,
+                "recomendada": v.get("qgis", "").startswith(CFG["qgis_versao_recomendada"])}
+    except Exception as e:
+        raise HTTPException(503, str(e))
+
+
+@app.get("/qgis/algorithms", dependencies=AUT)
+def qgis_algorithms(filtro: str | None = None, provedor: str | None = None):
+    try:
+        a = qgis_detect.algoritmos(qgis_detect.exe_atual())
+    except Exception as e:
+        raise HTTPException(503, str(e))
+    algs = a["algoritmos"]
+    if provedor:
+        algs = [x for x in algs if x["provedor"] == provedor]
+    if filtro:
+        f = filtro.lower()
+        algs = [x for x in algs if f in x["id"].lower() or f in (x["nome"] or "").lower()]
+    return {"total": a["total"], "provedores": a["provedores"], "faltando": a["faltando"],
+            "necessarios": qgis_detect.ALGORITMOS_NECESSARIOS, "algoritmos": algs}
+
+
+@app.get("/qgis/diagnostico", dependencies=AUT)
+def qgis_diagnostico():
+    d = qgis_detect.diagnostico_completo()
+    d["sistema"]["executavel_python"] = Path(d["sistema"]["executavel_python"]).name
+    if d.get("deteccao", {}).get("caminho"):
+        d["deteccao"]["caminho"] = Path(d["deteccao"]["caminho"]).name
+    d["deteccao"].pop("tentativas", None)
+    d["raiz_trabalho"] = "CIIAGRO_QGIS"
+    return d
+
+
+@app.post("/qgis/configurar", dependencies=AUT)
+def qgis_configurar(req: ReqConfigQgis):
+    p = Path(req.caminho)
+    if p.name.lower() not in ("qgis_process.exe", "qgis_process") or not p.is_file():
+        raise HTTPException(422, "Informe o caminho completo de um qgis_process(.exe) existente")
+    try:
+        v = qgis_detect.versao(p)
+    except Exception as e:
+        raise HTTPException(422, f"O executável não respondeu a --version: {e}")
+    config.atualizar(qgis_process=str(p), qgis_versao=v.get("qgis"))
+    CFG.update(config.carregar())
+    return {"ok": True, "versao": v}
+
+
+@app.get("/sensores", dependencies=AUT)
+def sensores():
+    return pipeline.nucleo.SENSORES
+
+
+@app.get("/files", dependencies=AUT)
+def files(pasta: str = "data"):
+    return erro_validacao(lambda: {"pasta": pasta, "arquivos": pipeline.listar_arquivos(pasta)})
+
+
+@app.post("/processing/teste-raster", dependencies=AUT, status_code=202)
+def processing_teste():
+    return _submeter("teste_raster", {}, pipeline.fluxo_teste_raster)
+
+
+@app.post("/processing/ndwi", dependencies=AUT, status_code=202)
+def processing_ndwi(req: ReqNDWI):
+    p = _limpo(req)
+    return _submeter("ndwi", p, lambda t: pipeline.fluxo_ndwi(t, completo=False), lambda: pipeline.preparar_bandas(p))
+
+
+@app.post("/processing/pipeline", dependencies=AUT, status_code=202)
+def processing_pipeline(req: ReqNDWI):
+    """Fluxo operacional completo em 12 etapas (NDWI → Otsu → máscara → vetores → estatísticas)."""
+    p = _limpo(req)
+    return _submeter("fluxo_completo", p, lambda t: pipeline.fluxo_ndwi(t, completo=True),
+                     lambda: pipeline.preparar_bandas(p))
+
+
+@app.post("/processing/otsu", dependencies=AUT, status_code=202)
+def processing_otsu(req: ReqOtsu):
+    p = _limpo(req)
+    return _submeter("otsu", p, pipeline.fluxo_otsu, lambda: pipeline._ndwi_de(p))
+
+
+@app.post("/processing/water-mask", dependencies=AUT, status_code=202)
+def processing_mask(req: ReqMascara):
+    p = _limpo(req)
+    return _submeter("mascara", p, pipeline.fluxo_mascara, lambda: pipeline._ndwi_de(p))
+
+
+@app.post("/processing/vectorize", dependencies=AUT, status_code=202)
+def processing_vector(req: ReqVetor):
+    p = _limpo(req)
+    return _submeter("vetorizacao", p, pipeline.fluxo_vetorizar, lambda: pipeline._mascara_de(p))
+
+
+@app.post("/processing/territorial-statistics", dependencies=AUT, status_code=202)
+def processing_territorial(req: ReqTerritorial):
+    p = _limpo(req)
+    return _submeter("estatisticas_territoriais", p, pipeline.fluxo_territorial, lambda: pipeline._mascara_de(p))
+
+
+@app.get("/processing/jobs", dependencies=AUT)
+def jobs_lista():
+    ts = sorted(ger().tarefas.values(), key=lambda t: t.criada or "", reverse=True)[:100]
+    return [t.para_dict(logs=False) for t in ts]
+
+
+@app.get("/processing/jobs/{job_id}", dependencies=AUT)
+def job(job_id: str):
+    erro_validacao(lambda: validacao.id_valido(job_id))
+    t = ger().obter(job_id)
+    if not t:
+        raise HTTPException(404, "Tarefa não encontrada")
+    return t.para_dict()
+
+
+@app.post("/processing/jobs/{job_id}/cancel", dependencies=AUT)
+def job_cancel(job_id: str):
+    erro_validacao(lambda: validacao.id_valido(job_id))
+    t = ger().cancelar(job_id)
+    if not t:
+        raise HTTPException(404, "Tarefa não encontrada")
+    return {"job_id": t.id, "estado": t.estado}
+
+
+@app.get("/results", dependencies=AUT)
+def resultados():
+    return pipeline.listar_resultados()
+
+
+@app.get("/results/{result_id}", dependencies=AUT)
+def resultado(result_id: str):
+    m = erro_validacao(lambda: pipeline.carregar_resultado(result_id))
+    return m
+
+
+@app.get("/results/{result_id}/web", dependencies=AUT)
+def resultado_web(result_id: str):
+    p = erro_validacao(lambda: pipeline.arquivo_resultado(result_id, "pacote_web"))
+    return FileResponse(p, media_type="application/json")
+
+
+@app.get("/results/{result_id}/download", dependencies=AUT)
+def resultado_download(result_id: str, arquivo: str = "pacote_web"):
+    if arquivo == "zip":
+        m = erro_validacao(lambda: pipeline.carregar_resultado(result_id))
+        tmp = Path(tempfile.gettempdir()) / f"ciiagro_{result_id}.zip"
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            for chave in m["arquivos"]:
+                try:
+                    f = pipeline.arquivo_resultado(result_id, chave)
+                    z.write(f, f.name)
+                except FileNotFoundError:
+                    pass
+            z.write(pipeline.caminho_manifesto(result_id), f"{result_id}_manifesto.json")
+        return FileResponse(tmp, filename=f"resultado_{result_id}.zip", media_type="application/zip")
+    if not validacao.RE_ARQUIVO.match(arquivo or ""):
+        raise HTTPException(422, "arquivo inválido")
+    p = erro_validacao(lambda: pipeline.arquivo_resultado(result_id, arquivo))
+    return FileResponse(p, filename=p.name)
+
+
+# ------------------------------------------------------------------ inicialização
+def banner(porta: int):
+    print("=" * 72)
+    print(f" Agente CIIAGRO_QGIS {__version__} · http://127.0.0.1:{porta}")
+    print(f" Pasta de trabalho : {config.raiz()}")
+    print(f" qgis_process      : {CFG.get('qgis_process') or '(não detectado)'}  {CFG.get('qgis_versao') or ''}")
+    print(f" Token de acesso   : {CFG['token']}")
+    print(f" Interface local   : http://127.0.0.1:{porta}/app")
+    print(" Documentação API  : http://127.0.0.1:%d/docs (use o token em Authorize)" % porta)
+    print("=" * 72)
+
+
+def principal():
+    ap = argparse.ArgumentParser(description="Agente local CIIAGRO_QGIS")
+    ap.add_argument("--porta", type=int, default=CFG["porta"])
+    ap.add_argument("--diagnostico", action="store_true", help="roda qgis_process --version/list/--help e sai")
+    ap.add_argument("--tunel", action="store_true", help="abre túnel autenticado (cloudflared)")
+    ap.add_argument("--sem-navegador", action="store_true")
+    a = ap.parse_args()
+    if a.diagnostico:
+        d = qgis_detect.diagnostico_completo()
+        print(json.dumps(d, ensure_ascii=False, indent=2))
+        rel = config.pasta("processing/logs") / "diagnostico_qgis.json"
+        rel.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+        print("\nResultado gravado em", rel)
+        print("DIAGNÓSTICO:", "OK" if d.get("ok") else "PENDÊNCIAS — veja acima")
+        sys.exit(0 if d.get("ok") else 1)
+    det = qgis_detect.detectar()
+    CFG.update(config.carregar())
+    if not det["caminho"]:
+        print("AVISO:", det["mensagem"])
+    if a.tunel or CFG["tunel"].get("habilitado"):
+        def ok(url):
+            HOSTS.add(url.split("//")[1])
+            ESTADO["tunel"] = url
+            print(f"\n Túnel ativo: {url}  (exige o token; origens CORS: {ORIGENS})\n")
+        threading.Thread(target=lambda: tunel.iniciar(CFG["tunel"].get("cloudflared"), a.porta, ok), daemon=True).start()
+    banner(a.porta)
+    if not a.sem_navegador:
+        threading.Timer(1.5, lambda: webbrowser.open(f"http://127.0.0.1:{a.porta}/app#clima/qgis")).start()
+    import uvicorn
+    try:
+        uvicorn.run(app, host="127.0.0.1", port=a.porta, log_level="info")
+    finally:
+        tunel.parar()
+
+
+if __name__ == "__main__":
+    principal()

@@ -1,0 +1,8 @@
+# configuração local do agente (contém o token gerado no primeiro uso)
+CIIAGRO_QGIS/config/agente.json
+CIIAGRO_QGIS/processing/logs/*
+CIIAGRO_QGIS/processing/temp/*
+CIIAGRO_QGIS/results/*
+!.gitkeep
+__pycache__/
+*.pyc
