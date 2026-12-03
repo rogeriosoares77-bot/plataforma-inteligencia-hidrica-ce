@@ -445,11 +445,12 @@ details.params summary{cursor:pointer;font-weight:600;font-size:13px}
 @media (min-width:1024px) and (max-width:1700px) and (max-height:800px){
 .phero p{display:none}.phero h1{font-size:19px}.mapwrap,.mapwrap svg{max-height:64vh}
 }
-.tbx{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin:2px 0 6px;font-size:11.5px;color:var(--muted)}
+.tbx{caption-side:top;text-align:right;padding:0 0 6px;font-size:11.5px;color:var(--muted);white-space:nowrap}
+.tbx .tbx-in{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .tbx .tbx-l{margin-right:2px}
 .tbx button{border:1px solid var(--line);background:var(--panel);color:var(--senar-escuro,var(--fg));border-radius:6px;padding:2px 9px;font-size:11.5px;font-weight:600;cursor:pointer;line-height:1.5}
 .tbx button:hover{border-color:var(--water);background:var(--panel2)}
-.tbx .tbx-m{min-width:0;color:var(--muted)}
+.tbx .tbx-m{color:var(--muted)}
 @media print{.tbx{display:none}}
 .pfbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-size:13px}
 .pfbar select{min-width:220px}
@@ -7344,21 +7345,18 @@ async function tbxRun(t, tipo, msg) {
   setTimeout(() => { msg.textContent = ''; }, 4000);
 }
 function tbxAnexar(root) {
-  root.querySelectorAll('table.tbl:not([data-tbx])').forEach(t => {
-    t.setAttribute('data-tbx', '1');
-    if (t.closest('.tbx-skip') || (t.tBodies[0] && t.tBodies[0].rows.length < 2 && !t.tHead)) return;
-    // âncora: o contêiner de rolagem da tabela (se houver), para a barra ficar acima dele
-    let a = t; while (a.parentElement && a.parentElement.children.length === 1 && !a.parentElement.classList.contains('card') && a.parentElement.tagName !== 'TD') a = a.parentElement;
-    if (!a.parentElement) return;
-    const prev = a.previousElementSibling; if (prev && prev.classList.contains('tbx')) { prev.__t = t; return; }
-    const bar = document.createElement('div'); bar.__t = t; bar.className = 'tbx'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Exportar tabela');
-    bar.innerHTML = '<span class="tbx-l">Exportar tabela</span><button type="button" data-k="pdf">PDF</button><button type="button" data-k="xlsx">Excel</button><span class="tbx-m" role="status"></span>';
-    const msg = bar.querySelector('.tbx-m');
-    bar.querySelectorAll('button').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); tbxRun(bar.__t, b.dataset.k, msg); }));
-    a.parentElement.insertBefore(bar, a);
+  // a barra entra como <caption> da própria tabela: fica acima dela sem ocupar espaço na grade ou no flex do contêiner
+  root.querySelectorAll('table.tbl').forEach(t => {
+    if (t.closest('.tbx-skip')) return;
+    if (t.tBodies[0] && t.tBodies[0].rows.length < 2 && !t.tHead) return;
+    if (t.querySelector(':scope > caption.tbx')) return;
+    const cap = document.createElement('caption'); cap.className = 'tbx'; cap.setAttribute('aria-label', 'Exportar tabela');
+    cap.innerHTML = '<span class="tbx-in"><span class="tbx-l">Exportar tabela</span><button type="button" data-k="pdf">PDF</button><button type="button" data-k="xlsx">Excel</button><span class="tbx-m" role="status"></span></span>';
+    const msg = cap.querySelector('.tbx-m');
+    cap.querySelectorAll('button').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); tbxRun(t, b.dataset.k, msg); }));
+    t.insertBefore(cap, t.firstChild);
   });
-  // remove barras órfãs (tabela que saiu da tela)
-  root.querySelectorAll('.tbx').forEach(b => { const n = b.nextElementSibling; if (!n || !(n.matches('table.tbl') || n.querySelector('table.tbl'))) b.remove(); });
+  root.querySelectorAll('div.tbx').forEach(b => b.remove());
 }
 function TabelaExport({ downloads }) {
   useEffect(() => { TBX.dl = downloads; }, [downloads]);
