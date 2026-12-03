@@ -199,6 +199,48 @@ def coletar_sicor(raw: Raw, saida: Path, ano: int):
             d.write_text(json.dumps(linhas, ensure_ascii=False), "utf-8")
 
 
+SICOR_MICRO = "https://www.bcb.gov.br/htms/sicor/DadosBrutos/"
+
+
+def coletar_sicor_microdados(raw: Raw, saida: Path, anos, uf="CE"):
+    """Plano B oficial do BCB quando a API OData falha: microdados SICOR_OPERACAO_BASICA_ESTADO_<ano>.gz
+    e SICOR_COP_BASICO.gz (comunicações de perda do Proagro). Lê em fluxo, guarda só a UF agregada por mês,
+    finalidade, atividade e Pronaf. Os arquivos brutos (40–70 MB/ano) não são gravados, só o hash e o log."""
+    import csv, gzip, io
+    def tabela(nome):
+        st, corpo, _ = baixar("https://www.bcb.gov.br/htms/sicor/" + nome)
+        txt = corpo.decode("cp1252", "replace").splitlines()
+        return {r[0].strip('"'): [c.strip('"') for c in r] for r in csv.reader(txt[1:], delimiter=";") if r}
+    emp, prog = tabela("Empreendimento.csv"), tabela("Programa.csv")
+    agg, refs = {}, set()
+    for ano in anos:
+        url = f"{SICOR_MICRO}SICOR_OPERACAO_BASICA_ESTADO_{ano}.gz"
+        req = urllib.request.Request(url, headers={"User-Agent": UA})
+        h = hashlib.sha256()
+        with urllib.request.urlopen(req, timeout=600) as r:
+            class _T(io.RawIOBase):
+                def readable(self): return True
+                def readinto(self, b):
+                    d = r.read(len(b)); h.update(d); b[:len(d)] = d; return len(d)
+            with gzip.open(io.BufferedReader(_T()), "rt", encoding="cp1252", errors="replace") as f:
+                cab = f.readline().lstrip("#").strip().split(";"); ix = {c: i for i, c in enumerate(cab)}
+                for linha in f:
+                    c = linha.rstrip("\n").split(";")
+                    if c[ix["CD_ESTADO"]] != uf:
+                        continue
+                    d = c[ix["DT_EMISSAO"]]; ym = d[6:10] + "-" + d[3:5]
+                    e = emp.get(c[ix["CD_EMPREENDIMENTO"]], ["", "", "", "?", "?"])
+                    pron = 1 if "PRONAF" in prog.get(c[ix["CD_PROGRAMA"]], ["", ""])[1].upper() else 0
+                    k = (ym, e[3], e[4], pron); a = agg.setdefault(k, [0, 0.0, 0.0])
+                    a[0] += c[ix["NU_ORDEM"]] == "1"; a[1] += float(c[ix["VL_PARC_CREDITO"]] or 0); a[2] += float(c[ix["VL_AREA_FINANC"]] or 0)
+                    refs.add(c[ix["REF_BACEN"]])
+        raw.guardar("bcb_sicor_microdados", f"operacao_{ano}", url, 200, h.hexdigest().encode(), "text/plain")
+    d = caminho_seguro(saida, "tratado", f"sicor_{uf.lower()}_mensal.json")
+    d.parent.mkdir(parents=True, exist_ok=True)
+    d.write_text(json.dumps([[*k, *v] for k, v in sorted(agg.items())], ensure_ascii=False), "utf-8")
+    return refs
+
+
 def coletar_paginas(raw: Raw, urls):
     """Scraping controlado: só páginas oficiais/institucionais e só se o robots.txt permitir."""
     for url in urls:
@@ -223,6 +265,8 @@ def main():
         coletar_sidra(raw, saida)
     if "sicor" in f:
         coletar_sicor(raw, saida, a.ano_credito)
+        if not list(caminho_seguro(saida, "tratado").glob("sicor_*Municipio*")):   # API falhou: microdados oficiais
+            coletar_sicor_microdados(raw, saida, range(2013, datetime.now().year + 1))
     if "sebrae" in f:
         coletar_paginas(raw, SEBRAE)
     print(f"Coleta concluída. Log: {raw.log}")
