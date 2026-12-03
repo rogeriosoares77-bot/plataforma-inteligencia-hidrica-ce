@@ -4256,18 +4256,8 @@ function AreaIrrigavelOutorga({ mn }) {
       <${Kpi} l="Área irrigada equivalente ao volume outorgado" v=${f2(A)} u=" ha" s=${'com q = ' + f2(q) + ' m³/h/ha'} />
       <${Kpi} l="Cenários 365 × 360 dias" v=${f2(A365)} u=" ha" s=${'360 dias: ' + f2(A360) + ' ha (+' + f2(A360 - A365) + ' ha)'} /></div>
     <div class="grid" style=${{ marginTop: 12 }}>
-      <div class="c6" style=${{ minWidth: 0 }}><h3 style=${{ fontSize: 13.5, margin: '0 0 6px' }}>Memória de cálculo</h3>
-        <div class="scroll-x"><table class="tbl tbx-skip"><tbody>
-          ${passo(1, 'Conversão do volume', 'V(m³) = V(hm³) × 1.000.000', f2(Vhm3) + ' × 1.000.000 = ' + f2(Vm3) + ' m³/ano')}
-          ${passo(2, 'Tempo anual de operação', 'H(ano) = Hd × D', f2(hd) + ' × ' + dias + ' = ' + f2(Hano) + ' h/ano')}
-          ${passo(3, 'Vazão média equivalente', 'Q = V(m³) ÷ H(ano)', f2(Vm3) + ' ÷ ' + f2(Hano) + ' = ' + f2(Qmed) + ' m³/h')}
-          ${passo(4, 'Área irrigada equivalente', 'A = Q ÷ q', f2(Qmed) + ' ÷ ' + f2(q) + ' = ' + f2(A) + ' ha')}
-          ${passo(5, 'Fórmula consolidada', 'A = V(hm³) × 10⁶ ÷ (q × Hd × D)', f2(Vhm3) + ' × 10⁶ ÷ (' + f2(q) + ' × ' + f2(hd) + ' × ' + dias + ') = ' + f2(A) + ' ha')}
-        </tbody></table></div>
-        <div class="formula" style=${{ marginTop: 8 }}>Volume outorgado ${f2(Vhm3)} hm³/ano → vazão equivalente ${f2(Qmed)} m³/h → área irrigada equivalente ${f2(A)} ha</div>
-        <div class="note">Comparação: a soma das vazões outorgadas (${f2(QoutM3h)} m³/h) dividida por q daria ${f2(Aq)} ha, pois cada outorga define a vazão máxima de captação e não a média anual.</div></div>
-      <div class="c6" style=${{ minWidth: 0 }}><h3 style=${{ fontSize: 13.5, margin: '0 0 6px' }}>Controle de consistência</h3>
-        <ul style=${{ listStyle: 'none', padding: 0, margin: 0, fontSize: 12.5, lineHeight: 1.55 }}>${chk.map(([t, ok, d]) => html`<li key=${t} style=${{ marginBottom: 4 }}><span style=${{ color: ok ? 'var(--ok)' : 'var(--high)', fontWeight: 700, marginRight: 6 }}>${ok ? '✓' : '!'}</span>${t}<div style=${{ color: 'var(--muted)', fontSize: 11.5, marginLeft: 18 }}>${d}</div></li>`)}</ul></div></div>
+      <div class="c12" style=${{ minWidth: 0 }}><h3 style=${{ fontSize: 13.5, margin: '0 0 6px' }}>Controle de consistência</h3>
+        <ul style=${{ listStyle: 'none', padding: 0, margin: 0, fontSize: 12.5, lineHeight: 1.55, columns: '2 360px', columnGap: 24 }}>${chk.map(([t, ok, d]) => html`<li key=${t} style=${{ marginBottom: 4 }}><span style=${{ color: ok ? 'var(--ok)' : 'var(--high)', fontWeight: 700, marginRight: 6 }}>${ok ? '✓' : '!'}</span>${t}<div style=${{ color: 'var(--muted)', fontSize: 11.5, marginLeft: 18 }}>${d}</div></li>`)}</ul></div></div>
     <div class="iblock" style=${{ marginTop: 12, borderLeftColor: 'var(--warn)' }}><b>Como interpretar.</b> O resultado é a área irrigada equivalente ao volume outorgado (área potencialmente irrigável), sob a premissa de ${f2(q)} m³/h/ha durante ${f2(hd)} h/dia por ${dias} dias. Não é a área efetivamente irrigada: o volume outorgado não é necessariamente captado nem usado, e a área cultivada depende da cultura, do sistema e da chuva. Compare com a área irrigada da LSPA na aba Produção.</div>
     <div style=${{ marginTop: 12 }}><button class="btn" aria-expanded=${verMod} onClick=${() => setVerMod(!verMod)}>${verMod ? 'Ocultar' : 'Mostrar'} área tecnicamente ajustada por cultura</button></div>
     ${verMod && html`<div style=${{ marginTop: 10 }}>
