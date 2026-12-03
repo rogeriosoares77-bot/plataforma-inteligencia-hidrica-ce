@@ -133,6 +133,10 @@ const AGC_AI_RULES = `Você é analista sênior de risco agroclimático e econom
 Escreva em português do Brasil, em até 450 palavras, com subtítulos curtos. Para cada achado use exatamente a sequência: **Fonte** → **Período** → **Variáveis** → **Método** → **Resultado** → **Interpretação**.
 Regras: (1) correlação não é causalidade; diga "está associado a" e cite outros fatores possíveis (preços, crédito, irrigação, mudança tecnológica); (2) informe n, coeficiente, método (Pearson ou Spearman) e significância; trate p ≥ 0,10 como sem evidência; (3) a chuva é a média da bacia, não do município, e o veranico é um proxy mensal; diga isso quando relevante; (4) o crédito rural vem dos microdados do SICOR e é estadual (Ceará), em valores nominais; (5) termine com 3 recomendações práticas para produtores, assistência técnica e gestores, e com as principais incertezas.`;
 
+// fonte curta para o rodapé dos cartões (o método completo fica em Relatórios › Metodologia)
+const agcFonte = f => { const t = String(f || ''); const i = t.search(/\.\s/); return (i > 0 ? t.slice(0, i) : t).replace(/\.$/, '') + '.'; };
+let ESC_PREF = null;
+const agcIrMetodo = () => { ESC_PREF = 'agro'; location.hash = 'relat/metodo'; };
 // ---------- gráficos ----------
 function AgcScatter({ c, xl, yl }) {
   if (!c || !c.xs) return null; const W = 420, H = 240, m = { l: 46, r: 12, t: 10, b: 34 };
@@ -222,8 +226,6 @@ function AgroClimaInt({ sample, downloads }) {
     const L = ['indicador;unidade;fonte;n;' + AGC_LAGS.map(l => 'r_' + agcLagLab(l)).join(';') + ';metodo;melhor_defasagem;p_valor;sensibilidade_por_1pct'];
     M.forEach(r => L.push([r.V.n, r.V.u, 'IBGE ' + r.V.t, r.b ? r.b.n : '', ...r.cs.map(c => c.r == null ? '' : c.r.toFixed(3)), r.b ? r.b.met : '', r.b ? agcLagLab(r.b.lag) : '', r.b && r.b.p != null ? r.b.p.toFixed(4) : '', r.b ? r.b.sl.toFixed(3) : ''].join(';')));
     try { await downloads.save({ filename: `correlacoes-seca-${F.nome.toLowerCase().replace(/\W+/g, '-')}.csv`, data: '﻿' + L.join('\n') }); setMsg('CSV salvo.'); } catch (e) { setMsg(e.code === 'declined' ? 'Download cancelado.' : 'Não foi possível salvar.'); } };
-  const salvarETL = async () => { if (!downloads) { try { await navigator.clipboard.writeText(AGC_ETL_PY); setMsg('Script copiado para a área de transferência.'); } catch (e) { setMsg('Download indisponível nesta visualização.'); } return; }
-    try { await downloads.save({ filename: 'coleta_agroclima.py.txt', data: AGC_ETL_PY }); setMsg('Script salvo como coleta_agroclima.py.txt: remova o “.txt” do nome antes de executar.'); } catch (e) { setMsg(e.code === 'declined' ? 'Download cancelado.' : 'Não foi possível salvar.'); } };
   const TONS = { ok: 'var(--ok, #2E8F57)', warn: 'var(--warn, #B98A0F)', high: 'var(--high, #C8641E)', info: '#3E7CB1' };
   const Stat = ([l, v, s, tone]) => html`<div key=${l} style=${{ flex: '1 1 130px', minWidth: 0, background: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 8, padding: '7px 10px' }}>
     <div style=${{ fontSize: 11.5, color: 'var(--muted)', lineHeight: 1.3 }}>${l}</div><div style=${{ fontSize: 18, fontWeight: 700, lineHeight: 1.25, color: tone ? TONS[tone] : 'inherit', fontVariantNumeric: 'tabular-nums' }}>${v}</div>${s ? html`<div style=${{ fontSize: 11, color: 'var(--muted)', lineHeight: 1.3 }}>${s}</div>` : null}</div>`;
@@ -234,7 +236,7 @@ function AgroClimaInt({ sample, downloads }) {
       ${stats && stats.filter(Boolean).length ? html`<div style=${{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>${stats.filter(Boolean).map(s => Stat(s))}</div>` : null}
       ${items && items.filter(Boolean).length ? html`<ul style=${{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.55, display: 'grid', gap: 4 }}>${items.filter(Boolean).map((t, i) => html`<li key=${i}>${t}</li>`)}</ul>` : null}
       ${children || null}</div>
-    <details style=${{ borderTop: '1px solid var(--line)', padding: '7px 14px', fontSize: 11.5, color: 'var(--muted)' }}><summary style=${{ cursor: 'pointer' }}>Fonte e método</summary><div style=${{ marginTop: 4, lineHeight: 1.5 }}>${fonte}</div></details></article>`;
+    <div style=${{ borderTop: '1px solid var(--line)', padding: '6px 14px', fontSize: 11.5, color: 'var(--muted)' }}>Fonte: ${agcFonte(fonte)}</div></article>`;
   const Sec = (t, sub, kids) => html`<section style=${{ display: 'grid', gap: 10 }}><div style=${{ borderBottom: '1px solid var(--line)', paddingBottom: 4 }}><h3 style=${{ margin: 0, fontSize: 15 }}>${t}</h3><div style=${{ fontSize: 12, color: 'var(--muted)' }}>${sub}</div></div>
     <div style=${{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 480px), 1fr))', gap: 12, alignItems: 'stretch' }}>${kids}</div></section>`;
   const impRows = ks => ks.map(imp).filter(Boolean);
@@ -334,7 +336,7 @@ function AgroClimaInt({ sample, downloads }) {
           <span style=${{ height: 8, background: 'var(--line)', borderRadius: 4, overflow: 'hidden' }}><span style=${{ display: 'block', height: '100%', width: clamp(x.V / 100) * 100 + '%', background: TONS.high }}></span></span><b style=${{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>${nf(x.V, 0)}</b></li>`)}</ol><//>`,
       html`<${QA} key="12" n="12" q="Qual foi a defasagem entre o evento climático e o impacto observado?" tone="info"
         head=${'Lavouras reagem no mesmo ano; rebanhos e leite, de 1 a 3 anos depois'}
-        fonte=${'Séries anuais testadas em t, t+1, t+2 e t+3 anos; emprego e crédito mensais em t, t+1, t+3, t+6 e t+12 meses. Mostra a defasagem de maior |r| entre as significativas (p < 0,10).'}>
+        fonte=${'IBGE, MTE e BCB × FUNCEME. Séries anuais testadas em t, t+1, t+2 e t+3 anos; emprego e crédito mensais em t, t+1, t+3, t+6 e t+12 meses. Mostra a defasagem de maior |r| entre as significativas (p < 0,10).'}>
         <div class="scroll-x"><table class="tbl tbx-skip" style=${{ fontSize: 12.5 }}><thead><tr><th>Indicador</th><th class="r">Reage em</th><th class="r">Correlação</th></tr></thead>
           <tbody>${lagKs.map(r => html`<tr key=${r.V.k}><td>${r.V.n}</td><td class="r num"><b>${r.b.lag === 0 ? 'mesmo ano' : r.b.lag + ' ano' + (r.b.lag > 1 ? 's' : '') + ' depois'}</b></td><td class="r num">${fmtR(r.b)}</td></tr>`)}
             ${cagedB && cagedB.p < 0.1 ? html`<tr><td>Emprego formal agropecuário (CAGED)</td><td class="r num"><b>${cagedB.lag ? cagedB.lag + ' meses depois' : 'mesmo mês'}</b></td><td class="r num">${fmtR(cagedB)}</td></tr>` : null}
@@ -378,9 +380,9 @@ function AgroClimaInt({ sample, downloads }) {
           <td style=${{ whiteSpace: 'nowrap' }}>${Bdg(vered(x.cc))} ${x.cc && x.cc.r != null ? html`<span style=${{ fontSize: 12 }}>${x.cc.p < 0.1 ? forca(x.cc.r) + ', ' + (x.cc.r > 0 ? 'direta' : 'inversa') : ''}</span> <small style=${{ color: 'var(--muted)' }}>r ${nf(x.cc.r, 2)} · ${agcLagLab(x.cc.lag)} · n ${x.cc.n}</small>` : ''}</td>
           <td style=${{ whiteSpace: 'nowrap' }}>${Bdg(vered(x.cs))} ${x.cs && x.cs.r != null ? html`<span style=${{ fontSize: 12, color: x.cs.p < 0.1 ? undefined : 'var(--muted)' }}>${x.dif != null ? (x.cs.p < 0.1 ? '' : 'dif. ') + (x.dif < 0 ? 'cai ' : 'sobe ') + fmtPP(Math.abs(x.dif), x.V.lvl).replace('+', '') : ''}</span> <small style=${{ color: 'var(--muted)' }}>r ${nf(x.cs.r, 2)} · ${agcLagLab(x.cs.lag)} · ${x.ns} anos secos</small>` : ''}</td>
           <td style=${{ fontSize: 12 }}>${leitura(x)}</td></tr>`)}</tbody></table></div>
-      <div style=${{ fontSize: 11.5, color: 'var(--muted)', marginTop: 6, lineHeight: 1.5 }}><b>Sim</b>: ${'p < 0,05'} · <b>Indício</b>: p entre 0,05 e 0,10 · <b>Não</b>: p ≥ 0,10. Volume de chuva = anomalia da chuva anual da bacia (Pearson ou Spearman). Ocorrência de seca = ano com chuva 20% ou mais abaixo da média (correlação ponto-bisserial); "cai/sobe" é a diferença média entre anos de seca e demais anos, no desvio da tendência. Testadas as defasagens t a t+3 anos; vale a de maior |r|. Correlação não prova causa. Emprego formal e crédito mensal × SPI-12 estão nas tabelas mensais abaixo.</div></div>
+      <div style=${{ fontSize: 11.5, color: 'var(--muted)', marginTop: 6, lineHeight: 1.5 }}><b>Sim</b>: ${'p < 0,05'} · <b>Indício</b>: p entre 0,05 e 0,10 · <b>Não</b>: p ≥ 0,10 · ocorrência de seca = ano com chuva 20% ou mais abaixo da média · correlação não prova causa. <button class="lnk" style=${{ whiteSpace: 'normal', textAlign: 'left' }} onClick=${agcIrMetodo}>Como foi calculado</button></div></div>
     <b style=${{ fontSize: 13 }}>Detalhe por defasagem</b>
-    <div class="note" style=${{ marginTop: 0 }}>Cada célula é a correlação entre ${DV[2]} no ano t − defasagem e o ${trLab} da variável no ano t. Azul: mais chuva acompanha resultado maior; vermelho: o contrário. ${'* p < 0,10 · ** p < 0,05 · *** p < 0,01'}. Clique numa linha para ver o gráfico e a interpretação. ${drv === 'verm' ? 'No veranico o sinal esperado é negativo (mais meses secos, menor produção).' : ''}</div>
+    <div class="note" style=${{ marginTop: 0 }}>Correlação entre ${DV[2]} (ano t − defasagem) e o ${trLab} de cada variável (ano t). Azul: direta; vermelho: inversa. ${'* p < 0,10 · ** p < 0,05 · *** p < 0,01'}. Clique numa linha para ver o gráfico.</div>
     <div class="scroll-x"><table class="tbl" style=${{ minWidth: 760, fontSize: 12.5 }}><thead><tr><th>Variável</th><th>Fonte</th>${AGC_LAGS.map(l => html`<th key=${l} class="r">${agcLagLab(l)}</th>`)}<th class="r">n</th><th>Método</th><th class="r">Melhor defasagem</th><th class="r">Sensibilidade</th></tr></thead>
       <tbody>${M.filter(r => grp === 'todos' || r.V.g === grp).map(r => html`<tr key=${r.V.k} style=${{ cursor: 'pointer', fontWeight: r.V.k === k ? 700 : 400 }} onClick=${() => setSel(r.V.k)}><td>${r.V.n} <small style=${{ color: 'var(--muted)' }}>${r.V.u}${r.V.ce && F.tipo !== 'ce' ? ' · Ceará' : ''}</small></td><td style=${{ fontSize: 11.5, color: 'var(--muted)', whiteSpace: 'nowrap' }}>${r.V.t}</td>
         ${r.cs.map((c, j) => html`<td key=${j} class="r num" style=${{ background: c.r != null && c.p < 0.1 ? agcCor(c.r) : 'transparent', color: c.r != null && Math.abs(c.r) > 0.6 && c.p < 0.1 ? '#fff' : undefined }}>${fmtR(c)}</td>`)}
@@ -411,7 +413,6 @@ function AgroClimaInt({ sample, downloads }) {
           if (d === 'caged') return html`<tr key=${p}><td>${p}</td><td>SPI-12 × emprego agropecuário (CAGED)</td><td class="r num">${fmtR(cagedB)}</td><td class="r num">${cagedB ? cagedB.lag + ' m' : '—'}</td><td class="r num">${cagedB ? cagedB.n : '—'}</td><td>${cagedB && cagedB.p < 0.1 ? (cagedB.r > 0 ? 'Significativo, sentido esperado' : 'Significativo, sentido inverso') : 'Sem evidência'}</td></tr>`;
           if (!AGC_V[kk]) return null; const Y = agcTrans(agcSerie(kk, idx), 'tend', kk), Xd = agcClimSerie(bacs, d), b = agcBest(AGC_LAGS.map(l => agcCorr(Xd, Y, l)));
           return html`<tr key=${p}><td>${p}</td><td>${AGC_DRVM[d][1]} × ${AGC_V[kk].n}</td><td class="r num">${fmtR(b)}</td><td class="r num">${b ? agcLagLab(b.lag) : '—'}</td><td class="r num">${b ? b.n : '—'}</td><td>${b && b.p < 0.1 ? (b.r * AGC_DRVM[d][4] > 0 ? 'Significativo, sentido esperado' : 'Significativo, sentido inverso') : 'Sem evidência'}</td></tr>`; })}</tbody></table></div></div>
-    <div class="note">Cuidados: (1) correlação não é causalidade: preço, crédito, irrigação, sanidade e tecnologia também mudam a produção; (2) com cerca de 20 anos de dados, só associações a partir de |r| ≈ 0,44 têm ${'p < 0,05'}; (3) testar muitas variáveis e defasagens aumenta a chance de achados ao acaso; prefira os resultados coerentes entre recortes e defasagens; (4) a chuva é a média da bacia, não do município; (5) valores monetários são nominais: o desvio da tendência reduz, mas não elimina, o efeito da inflação.</div>
   </div>`;
 
   const MAPAS = { V: ['Índice de vulnerabilidade à seca', x => x.V, d3.interpolateYlOrRd, [20, 80], v => nf(v, 0)], E: ['Exposição atual', x => x.E * 100, d3.interpolateOrRd, [0, 100], v => nf(v, 0)], S: ['Sensibilidade econômica', x => x.S * 100, d3.interpolatePuRd, [0, 100], v => nf(v, 0)],
@@ -424,16 +425,40 @@ function AgroClimaInt({ sample, downloads }) {
         <div class="legend"><span>${MP[0]}:</span>${d3.range(5).map(j => { const v = MP[3][0] + (MP[3][1] - MP[3][0]) * j / 4; return html`<span key=${j}><i class="sw" style=${{ background: scM(v) }}></i>${MP[4](v)}</span>`; })}</div></div>
       <div class="c6" style=${{ minWidth: 0 }}><b style=${{ fontSize: 13 }}>Municípios mais vulneráveis · ${F.nome}</b><div class="scroll-x" style=${{ maxHeight: 420, overflow: 'auto' }}><table class="tbl" style=${{ fontSize: 12.5 }}><thead><tr><th>Município</th><th class="r">Índice</th><th class="r">Exposição</th><th class="r">Sensibilidade</th><th class="r">Capacidade</th><th>IIS-3</th></tr></thead>
         <tbody>${vulSel.slice(0, 25).map(x => html`<tr key=${x.m.n} style=${{ cursor: 'pointer' }} onClick=${() => { setT('mun'); setV(x.m.n); }}><td>${x.m.n}</td><td class="r num"><b>${nf(x.V, 0)}</b></td><td class="r num">${nf(x.E * 100, 0)}</td><td class="r num">${nf(x.S * 100, 0)}</td><td class="r num">${nf(x.C * 100, 0)}</td><td>${x.lv ? html`<span style=${{ background: CEM.leg.iiscol[x.lv - 1], border: '1px solid var(--line)', borderRadius: 4, padding: '0 5px', fontSize: 11.5 }}>${CEM.leg.iis[x.lv - 1]}</span>` : '—'}</td></tr>`)}</tbody></table></div></div></div>
-    <div class="iblock"><b>Como o índice é calculado</b> (0 a 100; quanto maior, mais vulnerável)
-      <ul style=${{ margin: '4px 0 0', paddingLeft: 18, fontSize: 12.5, lineHeight: 1.55 }}>
-        <li><b>Exposição (40%)</b>: classe atual do IIS-3 do Cemaden (50%), déficit de chuva em 2026 da FUNCEME (25%, máximo em −40%) e meses seguidos em seca (25%, máximo em 12 meses).</li>
-        <li><b>Sensibilidade (35%)</b>: peso do milho e do feijão de sequeiro no valor da produção agropecuária de 2025 (50%) e peso da agropecuária no PIB municipal de 2021 (50%), em posição relativa entre os 184 municípios.</li>
-        <li><b>Capacidade adaptativa (25%, entra como 1 − capacidade)</b>: reserva dos açudes da bacia (40%, plena a partir de 60%), poços públicos da SOHIDRA por 100 km² (30%) e volume outorgado por km² (30%).</li></ul>
-      <div style=${{ color: 'var(--muted)', fontSize: 12, marginTop: 4 }}>Pesos definidos pela plataforma para triagem territorial; não é um índice oficial. Use para priorizar visitas técnicas e ações, sempre conferindo com os boletins do Cemaden e da FUNCEME.</div></div>
+    <div class="note" style=${{ marginTop: 0 }}>Índice de 0 a 100 (quanto maior, mais vulnerável) que combina exposição à seca, sensibilidade da economia e capacidade de adaptação. Pesos e variáveis em <button class="lnk" style=${{ whiteSpace: 'normal', textAlign: 'left' }} onClick=${agcIrMetodo}>Relatórios › Metodologia</button>. Não é um índice oficial: use para priorizar ações.</div>
     <div><b style=${{ fontSize: 13 }}>Chuva de ${AGC_YF} por bacia</b><div class="scroll-x"><table class="tbl" style=${{ fontSize: 12.5 }}><thead><tr><th>Bacia</th><th class="r">Chuva jan–${MES_N[AGC_MF]}</th><th class="r">Média histórica</th><th class="r">Anomalia</th><th class="r">Quadra chuvosa</th><th class="r">Meses secos na quadra</th><th class="r">Açudes</th></tr></thead>
       <tbody>${bacNow.map(b => html`<tr key=${b.b}><td>${b.b}</td><td class="r num">${nf(b.a.v, 0)} mm</td><td class="r num">${nf(b.a.n, 0)} mm</td><td class="r num">${fmtP(b.a.a)}</td><td class="r num">${b.q ? fmtP(b.q.a) : '—'}</td><td class="r num">${b.vm ? b.vm.v : '—'} de 4</td><td class="r num">${b.pct != null ? nf(b.pct, 1) + '%' : '—'}</td></tr>`)}</tbody></table></div></div>
   </div>`;
 
+  const ctx = { recorte: F.nome, cenario: { nome: 'clima observado até ' + MES_N[AGC_MF] + '/' + AGC_YF }, fontes: AGC_CAT.map(r => `${r[0]} · ${r[1]} · ${r[7]} · ${r[9]}`),
+    chuva: { anomalia_ano_pct: now.ano && +now.ano.a.toFixed(1), anomalia_quadra_pct: now.quadra && +now.quadra.a.toFixed(1), meses_secos_quadra: now.verm && now.verm.v, anomalia_2025_pct: now.ano25 && +now.ano25.a.toFixed(1), anos_de_seca: seca, seca_mais_longa: run },
+    seca_atual: { mes: iisTxt, municipios_em_seca: emSeca.length, municipios_total: idx.length, area_pct: +areaSeca.toFixed(0), classes: Object.fromEntries(CEM.leg.iis.map((l, j) => [l, cntCls[j]])), duracao_media_meses: +durMed.toFixed(1), duracao_max: durMax },
+    agua: { acudes_pct: +agua.pct.toFixed(1), disponibilidade_hm3: +agua.disp.toFixed(1), pocos_sohidra: agua.P.n, outorgas_poco_hm3: +(agua.o.pv / 1e6).toFixed(2), area_irrigada_equivalente_ha: Math.round(agua.aie) },
+    correlacoes_chuva_anual: MA.filter(r => r.b && r.b.r != null).map(r => ({ variavel: r.V.n, fonte: 'IBGE ' + r.V.t, r: +r.b.r.toFixed(2), metodo: r.b.met, p: +r.b.p.toFixed(3), n: r.b.n, defasagem_anos: r.b.lag })),
+    emprego_caged: cagedB && { r: +cagedB.r.toFixed(2), p: +cagedB.p.toFixed(3), n: cagedB.n, defasagem_meses: cagedB.lag, metodo: cagedB.met },
+    impactos_anos_seca: impRows(['milho_q', 'milho_r', 'feij_q', 'feij_r', 'temp_v', 'bov', 'cap', 'ovi', 'leite_q', 'vab_agro']).map(x => ({ variavel: x.n, desvio_anos_seca_pct: x.ms && +x.ms.toFixed(1), desvio_demais_pct: x.mo && +x.mo.toFixed(1), potencial_2026_pct: x.c0 && x.c0.p < 0.1 && x.pot != null ? +x.pot.toFixed(1) : null })),
+    resiliencia: resil.map(r => ({ atividade: r.n, queda_pct: +r.queda.toFixed(1), recuperou_em_anos: r.anos })), municipios_mais_vulneraveis: vulSel.slice(0, 10).map(x => ({ municipio: x.m.n, indice: Math.round(x.V) })), credito_rural: AGC_CRED ? { fonte: 'BCB microdados SICOR, Ceará', anual_R$_mil: Object.fromEntries(AGC_V.cred_tot.st.v.map((v, j) => [AGC_V.cred_tot.st.a0 + j, v && Math.round(v)])), correlacao_mensal_spi12: credB && { r: +credB.r.toFixed(2), p: +credB.p.toFixed(3), defasagem_meses: credB.lag }, proagro_seca_por_ano: Object.fromEntries(AGC_V.proagro_seca.st.v.map((v, j) => [AGC_V.proagro_seca.st.a0 + j, v])), pos_seca: credProd && credProd.pos } : 'indisponível', sebrae: AGC_SEBRAE };
+
+  return html`<div style=${{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 16 }}><div class="card"><div class="ch"><div><h2>Inteligência Agroclimática e Impacto da Seca</h2><div class="sub">Chuva, veranicos, seca, água superficial e subterrânea × produção, rebanhos, VBP, emprego e renda · FUNCEME, Cemaden, COGERH, SOHIDRA, IBGE, MTE, Observatório Sebrae · coleta de ${AGC_COLETA}</div></div><span class="src">dados oficiais</span></div>
+    <${ProdFiltroBar} t=${t} v=${v} setT=${setT} setV=${setV} sub="" />
+    ${t === 'mun' && html`<div class="note" style=${{ marginTop: 6 }}>Para o município, a chuva usada nas correlações é a da bacia ${F.bac}; produção, rebanhos e economia são do município.</div>`}
+    <div class="kpis" style=${{ margin: '12px 0' }}>
+      <div class="kpi"><div class="l">Chuva jan–${MES_N[AGC_MF]}/${AGC_YF}</div><div class="v">${now.ano ? fmtP(now.ano.a) : '—'}</div><div class="s">${now.ano ? nf(now.ano.v, 0) + ' mm, média ' + nf(now.ano.n, 0) + ' mm' : ''}</div></div>
+      <div class="kpi"><div class="l">Municípios em seca (${iisTxt})</div><div class="v">${emSeca.length} de ${idx.length}</div><div class="s">${nf(areaSeca, 0)}% da área · até ${durMax} meses seguidos</div></div>
+      <div class="kpi"><div class="l">Quadra chuvosa ${AGC_YF}</div><div class="v">${now.quadra ? fmtP(now.quadra.a) : '—'}</div><div class="s">${now.verm ? now.verm.v + ' de 4 meses abaixo de 50% da média' : ''}</div></div>
+      <div class="kpi"><div class="l">Açudes das bacias</div><div class="v">${nf(agua.pct, 1)}%</div><div class="s">${fmtHm(agua.vol)} de ${fmtHm(agua.cap)}</div></div>
+      <div class="kpi"><div class="l">Anos de seca desde 2000</div><div class="v">${seca.length}</div><div class="s">${seca.length ? seca.join(', ') : 'nenhum com chuva ≤ −20%'}</div></div></div>
+    <div class="seg" role="tablist" style=${{ marginBottom: 12, display: 'flex', flexWrap: 'wrap', width: 'fit-content', maxWidth: '100%' }}>${[['resp', 'Respostas-chave'], ['corr', 'Correlações e defasagens'], ['terr', 'Território e vulnerabilidade']].map(([kk, l]) => html`<button key=${kk} role="tab" aria-pressed=${aba === kk} aria-selected=${aba === kk} onClick=${() => setAba(kk)}>${l}</button>`)}</div>
+    ${aba === 'resp' ? respostas : aba === 'corr' ? corrTab : terr}
+    <div style=${{ marginTop: 14, fontSize: 12.5, color: 'var(--muted)' }}>Fontes, fórmulas, métodos estatísticos, catálogo de dados e coleta automatizada: <button class="lnk" style=${{ whiteSpace: 'normal', textAlign: 'left' }} onClick=${agcIrMetodo}>Relatórios › Metodologia e dados › Inteligência agroclimática</button></div></div>
+    ${(aba === 'resp' || aba === 'corr') && html`<${AIPanel} sample=${sample} title=${'Interpretação por IA · ' + F.nome} context=${ctx} rules=${AGC_AI_RULES} label="Interpretar resultados" />`}</div>`;
+}
+
+// ---------- Relatórios › Metodologia e dados › Inteligência agroclimática ----------
+function MetodoAgroclima({ downloads }) {
+  const [busca, setBusca] = useState(''), [msg, setMsg] = useState('');
+  const salvarETL = async () => { if (!downloads) { try { await navigator.clipboard.writeText(AGC_ETL_PY); setMsg('Script copiado para a área de transferência.'); } catch (e) { setMsg('Download indisponível nesta visualização.'); } return; }
+    try { await downloads.save({ filename: 'coleta_agroclima.py.txt', data: AGC_ETL_PY }); setMsg('Script salvo como coleta_agroclima.py.txt: remova o “.txt” do nome antes de executar.'); } catch (e) { setMsg(e.code === 'declined' ? 'Download cancelado.' : 'Não foi possível salvar.'); } };
   const catRows = AGC_CAT.filter(r => !busca || r.join(' ').toLowerCase().includes(busca.toLowerCase()));
   const stCor = s => s === 'Atualizado' ? 'var(--ok, #2E7D32)' : s === 'Erro' ? 'var(--high, #B5462E)' : '#B7791F';
   const catTab = html`<div style=${{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 12 }}>
@@ -457,25 +482,76 @@ function AgroClimaInt({ sample, downloads }) {
         <div class="note">O script roda no computador ou servidor da equipe (Python 3.9+, sem bibliotecas extras) e pode ser agendado diariamente, semanalmente ou mensalmente. Esta página é estática: os números mudam quando a plataforma é republicada com a nova coleta.</div></div></div>
   </div>`;
 
-  const ctx = { recorte: F.nome, cenario: { nome: 'clima observado até ' + MES_N[AGC_MF] + '/' + AGC_YF }, fontes: AGC_CAT.map(r => `${r[0]} · ${r[1]} · ${r[7]} · ${r[9]}`),
-    chuva: { anomalia_ano_pct: now.ano && +now.ano.a.toFixed(1), anomalia_quadra_pct: now.quadra && +now.quadra.a.toFixed(1), meses_secos_quadra: now.verm && now.verm.v, anomalia_2025_pct: now.ano25 && +now.ano25.a.toFixed(1), anos_de_seca: seca, seca_mais_longa: run },
-    seca_atual: { mes: iisTxt, municipios_em_seca: emSeca.length, municipios_total: idx.length, area_pct: +areaSeca.toFixed(0), classes: Object.fromEntries(CEM.leg.iis.map((l, j) => [l, cntCls[j]])), duracao_media_meses: +durMed.toFixed(1), duracao_max: durMax },
-    agua: { acudes_pct: +agua.pct.toFixed(1), disponibilidade_hm3: +agua.disp.toFixed(1), pocos_sohidra: agua.P.n, outorgas_poco_hm3: +(agua.o.pv / 1e6).toFixed(2), area_irrigada_equivalente_ha: Math.round(agua.aie) },
-    correlacoes_chuva_anual: MA.filter(r => r.b && r.b.r != null).map(r => ({ variavel: r.V.n, fonte: 'IBGE ' + r.V.t, r: +r.b.r.toFixed(2), metodo: r.b.met, p: +r.b.p.toFixed(3), n: r.b.n, defasagem_anos: r.b.lag })),
-    emprego_caged: cagedB && { r: +cagedB.r.toFixed(2), p: +cagedB.p.toFixed(3), n: cagedB.n, defasagem_meses: cagedB.lag, metodo: cagedB.met },
-    impactos_anos_seca: impRows(['milho_q', 'milho_r', 'feij_q', 'feij_r', 'temp_v', 'bov', 'cap', 'ovi', 'leite_q', 'vab_agro']).map(x => ({ variavel: x.n, desvio_anos_seca_pct: x.ms && +x.ms.toFixed(1), desvio_demais_pct: x.mo && +x.mo.toFixed(1), potencial_2026_pct: x.c0 && x.c0.p < 0.1 && x.pot != null ? +x.pot.toFixed(1) : null })),
-    resiliencia: resil.map(r => ({ atividade: r.n, queda_pct: +r.queda.toFixed(1), recuperou_em_anos: r.anos })), municipios_mais_vulneraveis: vulSel.slice(0, 10).map(x => ({ municipio: x.m.n, indice: Math.round(x.V) })), credito_rural: AGC_CRED ? { fonte: 'BCB microdados SICOR, Ceará', anual_R$_mil: Object.fromEntries(AGC_V.cred_tot.st.v.map((v, j) => [AGC_V.cred_tot.st.a0 + j, v && Math.round(v)])), correlacao_mensal_spi12: credB && { r: +credB.r.toFixed(2), p: +credB.p.toFixed(3), defasagem_meses: credB.lag }, proagro_seca_por_ano: Object.fromEntries(AGC_V.proagro_seca.st.v.map((v, j) => [AGC_V.proagro_seca.st.a0 + j, v])), pos_seca: credProd && credProd.pos } : 'indisponível', sebrae: AGC_SEBRAE };
 
-  return html`<div style=${{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 16 }}><div class="card"><div class="ch"><div><h2>Inteligência Agroclimática e Impacto da Seca</h2><div class="sub">Chuva, veranicos, seca, água superficial e subterrânea × produção, rebanhos, VBP, emprego e renda · FUNCEME, Cemaden, COGERH, SOHIDRA, IBGE, MTE, Observatório Sebrae · coleta de ${AGC_COLETA}</div></div><span class="src">dados oficiais</span></div>
-    <${ProdFiltroBar} t=${t} v=${v} setT=${setT} setV=${setV} sub="" />
-    ${t === 'mun' && html`<div class="note" style=${{ marginTop: 6 }}>Para o município, a chuva usada nas correlações é a da bacia ${F.bac}; produção, rebanhos e economia são do município.</div>`}
-    <div class="kpis" style=${{ margin: '12px 0' }}>
-      <div class="kpi"><div class="l">Chuva jan–${MES_N[AGC_MF]}/${AGC_YF}</div><div class="v">${now.ano ? fmtP(now.ano.a) : '—'}</div><div class="s">${now.ano ? nf(now.ano.v, 0) + ' mm, média ' + nf(now.ano.n, 0) + ' mm' : ''}</div></div>
-      <div class="kpi"><div class="l">Municípios em seca (${iisTxt})</div><div class="v">${emSeca.length} de ${idx.length}</div><div class="s">${nf(areaSeca, 0)}% da área · até ${durMax} meses seguidos</div></div>
-      <div class="kpi"><div class="l">Quadra chuvosa ${AGC_YF}</div><div class="v">${now.quadra ? fmtP(now.quadra.a) : '—'}</div><div class="s">${now.verm ? now.verm.v + ' de 4 meses abaixo de 50% da média' : ''}</div></div>
-      <div class="kpi"><div class="l">Açudes das bacias</div><div class="v">${nf(agua.pct, 1)}%</div><div class="s">${fmtHm(agua.vol)} de ${fmtHm(agua.cap)}</div></div>
-      <div class="kpi"><div class="l">Anos de seca desde 2000</div><div class="v">${seca.length}</div><div class="s">${seca.length ? seca.join(', ') : 'nenhum com chuva ≤ −20%'}</div></div></div>
-    <div class="seg" role="tablist" style=${{ marginBottom: 12, display: 'flex', flexWrap: 'wrap', width: 'fit-content', maxWidth: '100%' }}>${[['resp', 'Respostas-chave'], ['corr', 'Correlações e defasagens'], ['terr', 'Território e vulnerabilidade'], ['cat', 'Catálogo de fontes e coleta']].map(([kk, l]) => html`<button key=${kk} role="tab" aria-pressed=${aba === kk} aria-selected=${aba === kk} onClick=${() => setAba(kk)}>${l}</button>`)}</div>
-    ${aba === 'resp' ? respostas : aba === 'corr' ? corrTab : aba === 'terr' ? terr : catTab}</div>
-    ${(aba === 'resp' || aba === 'corr') && html`<${AIPanel} sample=${sample} title=${'Interpretação por IA · ' + F.nome} context=${ctx} rules=${AGC_AI_RULES} label="Interpretar resultados" />`}</div>`;
+  const H = t => html`<h3 style=${{ fontSize: 14.5, margin: '0 0 6px' }}>${t}</h3>`;
+  const FR = (n, f, d) => html`<tr key=${n}><td><b>${n}</b></td><td style=${{ fontFamily: 'var(--mono, ui-monospace, monospace)', fontSize: 12 }}>${f}</td><td>${d}</td></tr>`;
+  const UL = items => html`<ul style=${{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.6, display: 'grid', gap: 3 }}>${items.map((t, i) => html`<li key=${i}>${t}</li>`)}</ul>`;
+  return html`<div style=${{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 16 }}>
+    <div class="card"><div class="ch"><div><h2>Metodologia · Inteligência Agroclimática e Impacto da Seca</h2><div class="sub">Fontes, fórmulas, métodos estatísticos, critérios de leitura, limitações e coleta automatizada do módulo da aba Inteligência</div></div><span class="src">metodologia</span></div>
+      ${H('Objetivo')}
+      <p style=${{ fontSize: 13, lineHeight: 1.6, margin: 0 }}>Avaliar, por município, bacia e Ceará, como a chuva, os veranicos, a seca e a disponibilidade de água superficial e subterrânea se relacionam com produção, produtividade, rebanhos, VBP, emprego, renda e crédito rural. O módulo mede associações estatísticas e defasagens; ele não estabelece relações de causa.</p></div>
+
+    <div class="card">${H('Indicadores e fórmulas')}
+      <div class="scroll-x"><table class="tbl tbx-skip" style=${{ fontSize: 12.5, minWidth: 720 }}><thead><tr><th>Indicador</th><th>Fórmula</th><th>Observação</th></tr></thead><tbody>
+        ${FR('Anomalia de chuva', '(P observada − P média) ÷ P média × 100', 'Média 2000–2025 dos mesmos meses, por bacia (postos FUNCEME); recortes com mais de uma bacia usam média ponderada pela área')}
+        ${FR('Quadra chuvosa', 'Soma da chuva de fevereiro a maio', 'Período decisivo para lavouras de sequeiro no Ceará')}
+        ${FR('Veranico (proxy mensal)', 'nº de meses de fev–mai com P < 50% da média do mês', 'Substitui a contagem de dias secos enquanto a chuva diária da FUNCEME não estiver acessível')}
+        ${FR('Ano de seca', 'Anomalia anual ≤ −20%', 'Define a variável "ocorrência de seca" (1 = ano seco, 0 = demais)')}
+        ${FR('SPI-12', 'Índice de Precipitação Padronizado em 12 meses (distribuição gama)', 'Seca hidrológica; usado nas séries mensais de emprego e crédito')}
+        ${FR('Índice Integrado de Seca (IIS)', 'Combinação de SPI, umidade do solo e saúde da vegetação (VHI)', 'Cemaden-MCTI; classes 1 (excepcional) a 6 (normal); duração = meses seguidos nas classes 1 a 5')}
+        ${FR('Índice de armazenamento', 'Volume armazenado ÷ capacidade × 100', 'Açudes monitorados pela COGERH')}
+        ${FR('Disponibilidade hídrica', 'Oferta − demanda', 'Oferta alocável = metade do volume armazenado; demanda por setor da bacia')}
+        ${FR('Área irrigada equivalente', 'V (hm³/ano) × 1.000.000 ÷ (3,5 × 16 × 365)', '3,5 m³/h/ha, 16 h/dia, 365 dias; estimativa, não é área efetivamente irrigada')}
+        ${FR('Desvio da tendência', '(valor − tendência linear) ÷ média da série × 100', 'Remove o crescimento de longo prazo e parte da inflação dos valores nominais')}
+        ${FR('Produtividade', 'Produção × 1.000 ÷ área colhida (kg/ha)', 'Calculada sobre os totais do recorte')}
+        ${FR('Área perdida', '1 − área colhida ÷ área plantada', 'Em pontos percentuais')}
+        ${FR('Litros e R$ por vaca', 'Produção (ou valor) de leite ÷ vacas ordenhadas', 'PPM, tabelas 74 e 94')}
+        ${FR('Crédito mensal', 'Valor dos últimos 12 meses ÷ 12 meses anteriores − 1', 'Remove a sazonalidade das safras; o mesmo vale para o emprego do CAGED')}</tbody></table></div></div>
+
+    <div class="card">${H('Métodos estatísticos')}
+      ${UL([html`<b>Correlação com o volume de chuva:</b> Pearson quando as duas séries têm distribuição próxima da normal; Spearman (por ranking) quando a assimetria passa de 1 ou a curtose de 2.`,
+        html`<b>Correlação com a ocorrência de seca:</b> correlação ponto-bisserial entre a série e a variável ano de seca (0 ou 1). "Cai" ou "sobe" é a diferença média entre os anos secos e os demais.`,
+        html`<b>Significância:</b> teste t com n − 2 graus de liberdade. Sim = ${'p < 0,05'}; Indício = p entre 0,05 e 0,10; Não = p ≥ 0,10.`,
+        html`<b>Defasagens:</b> séries anuais testadas em t, t+1, t+2 e t+3 anos; séries mensais (emprego e crédito) em t, t+1, t+3, t+6 e t+12 meses. Vale a defasagem de maior |r|.`,
+        html`<b>Sensibilidade:</b> inclinação da regressão linear do desvio da série sobre a anomalia de chuva ("se chover 10% menos").`,
+        html`<b>Efeito provável da chuva atual:</b> sensibilidade no mesmo ano × anomalia da chuva do ano corrente; mostrado só quando ${'p < 0,10'}.`,
+        html`<b>Resistência e recuperação:</b> na sequência mais longa de anos secos, compara o pior ano com a média dos 3 anos anteriores e conta os anos até voltar a 90% dessa média (quantidades físicas, sem efeito de preço).`])}</div>
+
+    <div class="card">${H('Índice de vulnerabilidade à seca (0 a 100)')}
+      ${UL([html`<b>Exposição (40%)</b>: classe atual do IIS-3 do Cemaden (50%), déficit de chuva do ano da FUNCEME (25%, máximo em −40%) e meses seguidos em seca (25%, máximo em 12 meses).`,
+        html`<b>Sensibilidade (35%)</b>: peso do milho e do feijão de sequeiro no valor da produção agropecuária (50%) e peso da agropecuária no PIB municipal (50%), em posição relativa entre os 184 municípios.`,
+        html`<b>Capacidade adaptativa (25%, entra como 1 − capacidade)</b>: reserva dos açudes da bacia (40%, plena a partir de 60%), poços públicos da SOHIDRA por 100 km² (30%) e volume outorgado por km² (30%).`])}
+      <div class="note">Pesos definidos pela plataforma para triagem territorial; não é um índice oficial. Use para priorizar visitas técnicas e ações, conferindo com os boletins do Cemaden e da FUNCEME.</div></div>
+
+    <div class="card">${H('Método de cada resposta-chave')}
+      <div class="scroll-x"><table class="tbl tbx-skip" style=${{ fontSize: 12.5, minWidth: 720 }}><thead><tr><th>Pergunta</th><th>Fontes</th><th>Método</th></tr></thead><tbody>
+        ${[['1. Onde está ocorrendo seca?', 'Cemaden-MCTI (IIS-3)', 'Municípios e área nas classes fraca a excepcional no último mês'],
+          ['2. Intensidade e duração', 'Cemaden-MCTI (IIS-3, desde jan/2023)', 'Classe mais grave; meses consecutivos em seca até o último mês'],
+          ['3. Chuva × média histórica', 'FUNCEME', 'Anomalia do ano, da quadra chuvosa e do ano anterior; bacias mais secas'],
+          ['4. Veranicos', 'FUNCEME', 'Proxy mensal de veranico e dias com chuva no último mês'],
+          ['5. Água superficial e subterrânea', 'COGERH, SOHIDRA', 'Armazenamento, oferta − demanda, poços públicos, outorgas de poço, área irrigada equivalente'],
+          ['6. Atividades mais expostas', 'IBGE (PAM, PPM, PEVS) × FUNCEME', 'Séries com correlação positiva e significativa com a chuva anual'],
+          ['7. Produção, produtividade e VBP', 'IBGE (PAM, PPM) × FUNCEME', 'Desvio da tendência nos anos de seca × demais anos; efeito provável da chuva atual'],
+          ['8. Rebanhos e leite', 'IBGE (PPM 3939, 74, 94)', 'Igual ao item 7, com defasagem de maior associação'],
+          ['9. Emprego, ocupação e renda', 'MTE (CAGED, RAIS), IBGE (PIB), Observatório Sebrae', 'Correlação mensal com SPI-12; VAB da agropecuária nos anos de seca'],
+          ['10. Crédito rural', 'BCB (microdados SICOR e Proagro)', 'Valor por finalidade e Pronaf; correlação anual e mensal com a chuva; crédito × produção; perdas por seca'],
+          ['11. Vulnerabilidade', 'Cemaden, FUNCEME, IBGE, COGERH, SOHIDRA', 'Índice de vulnerabilidade à seca'],
+          ['12. Defasagem', 'Todas as séries acima', 'Defasagem significativa de maior |r| por indicador'],
+          ['13. Resistência e recuperação', 'IBGE (PAM, PPM)', 'Queda no pior ano e anos até voltar a 90% do nível pré-seca']].map(r => html`<tr key=${r[0]}><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td></tr>`)}</tbody></table></div></div>
+
+    <div class="card">${H('Interpretação por IA')}
+      <p style=${{ fontSize: 13, lineHeight: 1.6, margin: 0 }}>A IA lê apenas os números calculados no recorte e escreve cada achado na sequência Fonte → Período → Variáveis → Método → Resultado → Interpretação, tratando ${'p ≥ 0,10'} como ausência de evidência e lembrando que correlação não é causalidade.</p></div>
+
+    <div class="card">${H('Cuidados e limitações')}
+      ${UL(['Correlação não é causalidade: preço, crédito, irrigação, sanidade e tecnologia também mudam a produção.',
+        'Com cerca de 20 anos de dados, só associações a partir de |r| ≈ 0,44 alcançam p abaixo de 0,05; testar muitas variáveis e defasagens aumenta a chance de achados ao acaso. Prefira resultados coerentes entre recortes e defasagens.',
+        'A chuva histórica é a média da bacia, não do município.',
+        'Veranico em dias depende da chuva diária da FUNCEME, que não pôde ser coletada (certificado TLS recusado); usa-se o proxy mensal.',
+        'Os açudes só têm a situação atual; as correlações com armazenamento histórico ficam pendentes.',
+        'O crédito rural é estadual (os microdados de operações não trazem o município) e está em valores nominais; os microdados de 2016 não têm março a junho, e 2016 fica fora das séries anuais.',
+        'A API OData do SICOR devolveu erro 500 até em consultas sem filtro; os dados vêm dos microdados oficiais do mesmo sistema.',
+        'O VAB da agropecuária vai até 2021 (a API do IBGE devolveu 2022–2023 sem essa variável).'])}</div>
+
+    <div class="card">${H('Catálogo de fontes, linhagem e coleta automatizada')}${catTab}</div>
+  </div>`;
 }
