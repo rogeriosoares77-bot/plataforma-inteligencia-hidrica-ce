@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>Plataforma de Inteligência Hídrica e Desenvolvimento Econômico do Ceará</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -203,9 +204,9 @@ input[type=search]{background:var(--panel2);border:1px solid var(--line);border-
 .stg[aria-pressed="true"]{background:var(--panel2);border-color:var(--line);box-shadow:inset 3px 0 0 var(--water)}
 .stg[aria-pressed="true"] .mono{color:var(--water)}
 .layers .seg{width:100%}.layers .seg button{flex:1}
-.chain9{display:grid;grid-template-columns:repeat(9,minmax(120px,1fr));gap:8px;overflow-x:auto;padding-bottom:4px}
-.cstep{background:var(--panel2);border:1px solid var(--line);border-top:3px solid var(--water);border-radius:6px;padding:9px 10px;position:relative;min-width:0}
-.cstep:not(:last-child)::after{content:"›";position:absolute;right:-8px;top:40%;color:var(--faint);font-size:15px}
+.chain9{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;counter-reset:cs}@media (max-width:980px){.chain9{grid-template-columns:repeat(2,minmax(0,1fr))}}@media (max-width:560px){.chain9{grid-template-columns:minmax(0,1fr)}}
+.cstep{background:var(--panel2);border:1px solid var(--line);border-top:3px solid var(--water);border-radius:8px;padding:10px 12px;position:relative;min-width:0;display:grid;grid-template-columns:26px minmax(0,1fr);column-gap:10px;row-gap:2px;align-content:start}
+.cstep .cn{grid-row:1/span 2;width:24px;height:24px;border-radius:12px;display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff}.cstep .ct{font-weight:600;font-size:13.5px;line-height:1.3}.cstep .cd{font-size:11.5px;color:var(--faint);line-height:1.35}.cstep .cv{grid-column:1/-1;margin-top:8px;font-size:20px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}.cstep .cs{grid-column:1/-1;font-size:12px;color:var(--muted);line-height:1.35}
 .mech{margin:0;padding-left:18px;display:grid;gap:6px;font-size:12.5px;color:var(--muted)}.mech b{color:var(--fg)}
 details.params{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
 details.params summary{cursor:pointer;font-weight:600;font-size:13px}
@@ -1660,18 +1661,18 @@ function PropagationChain({ dp, setDp, P, setP, sel }) {
   const dW = r ? r.dW : im.tot.dW, dPIB = r ? r.dPIB : im.tot.dPIB, jobs = r ? r.jobs : im.tot.jobs, renda = r ? r.renda : im.tot.renda;
   const dA = r ? r.dA : im.tot.dA, dI = r ? r.dI : im.tot.dI, dS = r ? r.dS : im.tot.dS, dInd = r ? r.dInd : im.tot.dInd, spill = r ? r.spill : im.tot.spill;
   const vals = [
-    pct(dp, 0) + ' chuva', fmtSigned(dW, 1) + ' hm³ (' + pct(dW / W * 100, 1) + ')', 'Agro ' + pct(shA, 1) + ' em água',
-    'R$ ' + nf((pib + dPIB) / (W + dW), 0) + '/m³ (PIB)', pct(shA, 1) + ' produção agro', pct(im.dPr, 1) + ' preço agro',
-    fmtSigned(jobs, 0) + ' postos · ' + fmtR(renda) + ' renda', fmtR(dPIB) + ' (' + pct(dPIB / pib * 100, 2) + ')', fmtR(spill) + ' transbordamento',
+    [pct(dp, 0), 'de chuva na quadra chuvosa', dp], [fmtSigned(dW, 1) + ' hm³', pct(dW / W * 100, 1) + ' da água disponível', dW], [pct(shA, 1), 'no uso de água da agropecuária', shA],
+    ['R$ ' + nf((pib + dPIB) / (W + dW), 0) + '/m³', 'PIB gerado por m³ de água', 0], [pct(shA, 1), 'na produção agropecuária', shA], [pct(im.dPr, 1), 'no preço ao produtor', 0],
+    [fmtSigned(jobs, 0) + ' postos', fmtR(renda) + ' em renda', jobs], [fmtR(dPIB), pct(dPIB / pib * 100, 2) + ' do PIB', dPIB], [fmtR(spill), 'transbordamento para outras regiões', spill],
   ];
   const sev = Math.abs(dPIB / pib * 100);
   return html`<div class="card"><div class="ch"><div><h2>Cadeia de transformação hídrico-econômica · ${scope}</h2><div class="sub">Ajuste a chuva e acompanhe a propagação: clima → água → produção → preços → emprego → PIB → resiliência</div></div>
       <div class="row">${[[-30, 'Seca severa'], [-15, 'Seca moderada'], [0, 'Normal'], [25, 'Chuva intensa']].map(([v, l]) => html`<button key=${v} class="btn" aria-pressed=${dp === v} onClick=${() => setDp(v)}>${l} ${v ? pct(v, 0) : ''}</button>`)}</div></div>
     <label class="f" for="dp-main" style=${{ marginBottom: 12 }}><span class="row" style=${{ justifyContent: 'space-between' }}><span>Anomalia de precipitação ΔP (quadra chuvosa)</span><b class="num" style=${{ fontSize: 15, color: dp < 0 ? 'var(--clay)' : dp > 0 ? 'var(--d4)' : 'var(--fg)' }}>${pct(dp, 0)}</b></span>
       <input id="dp-main" type="range" min="-50" max="50" step="1" value=${dp} onInput=${e => setDp(+e.target.value)} /></label>
-    <div class="chain9">${CHAIN_STEPS.map(([n, t, d], i) => html`<div key=${n} class="cstep" style=${{ borderTopColor: i < 2 ? 'var(--water)' : i < 5 ? COL.a : i < 7 ? 'var(--gold)' : RISK_COL[sev > 6 ? 'Crítico' : sev > 3 ? 'Alto' : sev > 1 ? 'Médio' : 'Baixo'] }}>
-      <div class="mono" style=${{ fontSize: 10.5, color: 'var(--faint)' }}>${n}</div><div style=${{ fontWeight: 600, fontSize: 13 }}>${t}</div><div style=${{ fontSize: 11, color: 'var(--faint)' }}>${d}</div>
-      <div class="num" style=${{ fontSize: 13.5, fontWeight: 600, marginTop: 6 }}>${vals[i]}</div></div>`)}</div>
+    <div class="chain9">${CHAIN_STEPS.map(([n, t, d], i) => { const cor = i < 2 ? 'var(--water)' : i < 5 ? COL.a : i < 7 ? 'var(--gold)' : RISK_COL[sev > 6 ? 'Crítico' : sev > 3 ? 'Alto' : sev > 1 ? 'Médio' : 'Baixo'], v = vals[i];
+      return html`<div key=${n} class="cstep" style=${{ borderTopColor: cor }}><span class="cn" style=${{ background: cor }}>${n}</span><div class="ct">${t}</div><div class="cd">${d}</div>
+      <div class="cv" style=${{ color: v[2] < 0 ? 'var(--clay)' : v[2] > 0 ? 'var(--ok)' : 'var(--fg)' }}>${v[0]}</div><div class="cs">${v[1]}</div></div>`; })}</div>
     <div class="grid" style=${{ marginTop: 14 }}>
       <div class="c7" style=${{ minWidth: 0 }}><h3 style=${{ fontSize: 13.5, marginBottom: 8 }}>Decomposição da variação do PIB · ${scope}</h3>
         <${Waterfall} items=${[['Agropecuária direta', dA, COL.a], ['Indústria (insumos MIPRH)', dI, COL.i], ['Serviços', dS, COL.s], ['Induzido (renda)', dInd, 'var(--gold)'], ['Transbordamento espacial (ρ)', spill, 'var(--water)']]} total=${dPIB} /></div>
@@ -2225,7 +2226,7 @@ function toPdf(R) {
 }
 function ReportView({ R, downloads, ai, incl, setIncl }) {
   const [msg, setMsg] = useState('');
-  const base = ('relatorio_' + R.head.recorte).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '_').toLowerCase();
+  const base = ('relatorio_' + R.head.recorte).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '_').toLowerCase();
   const save = async (ext) => {
     const data = ext === 'md' ? toMd(R) : ext === 'html' ? toHtml(R) : (() => { try { return toPdf(R); } catch (e) { return null; } })();
     if (!data) { setMsg('Não foi possível montar o PDF nesta visualização.'); return; }
@@ -5211,7 +5212,7 @@ async function exportPdf(root, meta) {
 }
 function ExportMenu({ meta, downloads }) {
   const [open, setOpen] = useState(false), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
-  const base = ('pihde-ce_' + meta.mod + '_' + meta.sub + '_' + new Date().toISOString().slice(0, 10)).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '_').toLowerCase();
+  const base = ('pihde-ce_' + meta.mod + '_' + meta.sub + '_' + new Date().toISOString().slice(0, 10)).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '_').toLowerCase();
   const run = async kind => {
     setOpen(false); setBusy(true); setMsg(kind === 'pdf' ? 'Montando o PDF…' : 'Montando a planilha…');
     try { const root = document.querySelector('.body2'); const blob = kind === 'pdf' ? await exportPdf(root, meta) : exportXlsx(root, meta); await salvarArquivo(downloads, base + '.' + kind, blob); setMsg(kind === 'pdf' ? 'PDF salvo.' : 'Planilha Excel salva.'); }
@@ -6286,7 +6287,7 @@ const DX_ = (() => {
     const te = new TextEncoder(), F = campos.map(([n, t, l, d]) => ({ n, t, l, d: d || 0 })), recLen = 1 + F.reduce((s, f) => s + f.l, 0), hl = 32 + 32 * F.length + 1;
     const dbf = new Uint8Array(hl + recLen * feats.length + 1), dv = new DataView(dbf.buffer); dbf[0] = 3; const now = new Date(); dbf[1] = now.getFullYear() - 1900; dbf[2] = now.getMonth() + 1; dbf[3] = now.getDate(); dv.setUint32(4, feats.length, true); dv.setUint16(8, hl, true); dv.setUint16(10, recLen, true); dbf[29] = 0x57;
     F.forEach((f, i) => { const o = 32 + 32 * i; te.encode(f.n.slice(0, 10)).forEach((c, j) => dbf[o + j] = c); dbf[o + 11] = f.t.charCodeAt(0); dbf[o + 16] = f.l; dbf[o + 17] = f.d; }); dbf[hl - 1] = 0x0d;
-    const asc = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\x20-\x7e]/g, '?');
+    const asc = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]/g, '?');
     feats.forEach((ft, r) => { let o = hl + r * recLen; dbf[o++] = 0x20; F.forEach(f => { let v = ft.attrs[f.n]; v = v == null ? '' : f.t === 'N' ? Number(v).toFixed(f.d) : asc(v); v = f.t === 'N' ? v.padStart(f.l).slice(-f.l) : v.padEnd(f.l).slice(0, f.l); for (let j = 0; j < f.l; j++) dbf[o + j] = v.charCodeAt(j); o += f.l; }); });
     dbf[dbf.length - 1] = 0x1a;
     const prj = 'GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]]';
@@ -6320,7 +6321,7 @@ const DX_ = (() => {
     an.units.forEach(u => pl('REDE_NATURAL', u.cel.map(k => U(ll(k), B.z[k])), false, true));
     (els || []).forEach(e => { if (e.pts.length > 1) pl(e.tipo === 'canal' ? 'CANAIS' : e.tipo.startsWith('galeria') || e.tipo === 'bueiro' ? 'GALERIAS' : 'DISPOSITIVOS', e.pts.map(p => [p.x + an.E0, p.y + an.N0, p.z]), false, true);
       else { const p = e.pts[0]; L.push('0', 'CIRCLE', '8', e.tipo === 'pv' ? 'PV' : 'DISPOSITIVOS', '10', (p.x + an.E0).toFixed(3), '20', (p.y + an.N0).toFixed(3), '30', p.z.toFixed(3), '40', String(e.raio || 0.6)); }
-      const p = e.pts[0]; L.push('0', 'TEXT', '8', 'TEXTO', '10', (p.x + an.E0).toFixed(3), '20', (p.y + an.N0 + 3).toFixed(3), '30', '0', '40', '2.5', '1', e.nome.normalize('NFD').replace(/[̀-ͯ]/g, '')); });
+      const p = e.pts[0]; L.push('0', 'TEXT', '8', 'TEXTO', '10', (p.x + an.E0).toFixed(3), '20', (p.y + an.N0 + 3).toFixed(3), '30', '0', '40', '2.5', '1', e.nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '')); });
     L.push('0', 'ENDSEC', '0', 'EOF'); return L.join('\r\n');
   }
   // ---------- IFC4 ----------
@@ -7537,7 +7538,7 @@ function tbxLinhas(t) {
   if (!head.length && body.length && !t.tBodies.length) return { head: [], body };
   return { head, body: [...body, ...foot] };
 }
-const tbxNome = s => ('tabela_' + s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '_').replace(/^_|_$/g, '').toLowerCase().slice(0, 70) + '_' + new Date().toISOString().slice(0, 10);
+const tbxNome = s => ('tabela_' + s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '_').replace(/^_|_$/g, '').toLowerCase().slice(0, 70) + '_' + new Date().toISOString().slice(0, 10);
 function tbxXlsx(t) {
   const { tit, sub } = tbxTitulo(t), { head, body } = tbxLinhas(t);
   const aoa = [[tit], ...(sub ? [[sub]] : []), ['Plataforma de Inteligência Hídrica e Desenvolvimento Econômico do Ceará · exportado em ' + new Date().toLocaleString('pt-BR')], [], ...head, ...body.map(r => r.map(numBR))];
@@ -7614,7 +7615,7 @@ const ATEG_REAL = {"lido": "01/12/2026", "fonte": ["https://plataforma-ateg.verc
 
 // ===================== ATeG Ceará · dados reais (SisATeG, via Plataforma da ATeG e Painel de visitas) =====================
 // Somente dados agregados: nenhum nome de produtor, técnico ou supervisor é incorporado.
-const ATG_NORM = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z ]/g, ' ').replace(/\s+/g, ' ').trim();
+const ATG_NORM = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z ]/g, ' ').replace(/\s+/g, ' ').trim();
 const ATG_MUN = (() => { const by = new Map(GEO.mun.map(m => [ATG_NORM(m.n), m])); const o = {}; Object.entries(ATEG_REAL.pla.mapa.municipios).forEach(([k, v]) => { const m = by.get(ATG_NORM(k)); if (m) o[m.n] = { prop: v }; });
   ATEG_REAL.vis.mun.forEach(([k, tec, atv, prop, vis, reg]) => { const m = by.get(ATG_NORM(k)); if (m) o[m.n] = { ...(o[m.n] || {}), tec, atv, prop24: prop, vis, reg }; }); return o; })();
 const ATG_MNOME = k => (GEO.mun.find(m => ATG_NORM(m.n) === ATG_NORM(k)) || { n: ATG_TIT(k) }).n;
@@ -7813,7 +7814,7 @@ function glProjeto(ps, nomes, titulo) {
 }
 function GeoLibrePainel({ escopo, nomes, rotulo }) {
   const [msg, setMsg] = useState(''), [ver, setVer] = useState(false);
-  const baixar = async () => { try { const pj = glProjeto(escopo, nomes, 'ATeG × CAR · ' + rotulo); const nome = ('ateg_car_' + rotulo).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '_').toLowerCase() + '.geolibre';
+  const baixar = async () => { try { const pj = glProjeto(escopo, nomes, 'ATeG × CAR · ' + rotulo); const nome = ('ateg_car_' + rotulo).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '_').toLowerCase() + '.geolibre';
       await salvarArquivo(TBX.dl, nome, new Blob([JSON.stringify(pj)], { type: 'application/json' })); setMsg(`Projeto salvo: ${nome}${nomes ? ' (com nomes da planilha: guarde só no seu computador)' : ''}.`); } catch (e) { setMsg(e && e.code === 'declined' ? 'Download cancelado.' : 'Não foi possível gerar o projeto.'); } };
   return html`<div class="card"><div class="ch"><div><h2>Análise geoespacial na GeoLibre</h2><div class="sub">GIS livre e de código aberto (opengeos/GeoLibre) que roda no navegador ou no computador, com SQL espacial (DuckDB, PostGIS/PGlite, Sedona) sobre as camadas</div></div><span class="src">GeoLibre</span></div>
     <div class="grid" style=${{ marginTop: 6 }}><div class="c6" style=${{ minWidth: 0 }}>
