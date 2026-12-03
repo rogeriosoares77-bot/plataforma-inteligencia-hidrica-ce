@@ -8124,13 +8124,13 @@ const agcP = (r, n) => { if (r == null || n < 4) return null; const df = n - 2, 
 const agcRank = a => { const ix = a.map((v, i) => [v, i]).sort((x, y) => x[0] - y[0]), r = Array(a.length); for (let i = 0; i < ix.length;) { let j = i; while (j + 1 < ix.length && ix[j + 1][0] === ix[i][0]) j++; for (let k = i; k <= j; k++) r[ix[k][1]] = (i + j) / 2 + 1; i = j + 1; } return r; };
 const agcPear = (x, y) => { const mx = d3.mean(x), my = d3.mean(y); let a = 0, b = 0, c = 0; for (let i = 0; i < x.length; i++) { a += (x[i] - mx) * (y[i] - my); b += (x[i] - mx) ** 2; c += (y[i] - my) ** 2; } return b && c ? a / Math.sqrt(b * c) : null; };
 const agcShape = a => { const n = a.length, m = d3.mean(a), s = d3.deviation(a) || 1; return { sk: d3.sum(a, v => ((v - m) / s) ** 3) / n, ku: d3.sum(a, v => ((v - m) / s) ** 4) / n - 3 }; };
-function agcCorr(X, Y, lag) {
+function agcCorr(X, Y, lag, force) {
   const xs = [], ys = [], yrs = []; for (const k in Y) { const t = +k, xv = X[t - lag], yv = Y[k]; if (xv != null && yv != null && isFinite(xv) && isFinite(yv)) { xs.push(xv); ys.push(yv); yrs.push(t); } }
   const n = xs.length; if (n < 6) return { n, r: null, lag };
-  const sx = agcShape(xs), sy = agcShape(ys), sp = Math.abs(sx.sk) > 1 || Math.abs(sy.sk) > 1 || Math.abs(sx.ku) > 2 || Math.abs(sy.ku) > 2;
+  const sx = agcShape(xs), sy = agcShape(ys), sp = force ? force === 'Spearman' : Math.abs(sx.sk) > 1 || Math.abs(sy.sk) > 1 || Math.abs(sx.ku) > 2 || Math.abs(sy.ku) > 2;
   const rp = agcPear(xs, ys), rs = agcPear(agcRank(xs), agcRank(ys)), r = sp ? rs : rp, mx = d3.mean(xs), my = d3.mean(ys);
   const sl = d3.sum(xs, (v, i) => (v - mx) * (ys[i] - my)) / (d3.sum(xs, v => (v - mx) ** 2) || 1);
-  return { n, r, rp, rs, met: sp ? 'Spearman' : 'Pearson', why: sp ? 'distribuição assimétrica ou com valores extremos' : 'distribuições próximas da normal', p: agcP(r, n), sl, xs, ys, yrs, lag };
+  return { n, r, rp, rs, met: sp ? 'Spearman' : 'Pearson', why: force ? (force === 'Pearson' ? 'correlação ponto-bisserial com a variável ano de seca (0 ou 1)' : 'por ranking') : sp ? 'distribuição assimétrica ou com valores extremos' : 'distribuições próximas da normal', p: agcP(r, n), sl, xs, ys, yrs, lag };
 }
 const AGC_LAGS = [0, 1, 2, 3], AGC_LAGM = [0, 1, 3, 6, 12];
 const agcBest = cs => cs.filter(c => c.r != null).sort((a, b) => Math.abs(b.r) - Math.abs(a.r))[0] || null;
@@ -8409,12 +8409,38 @@ function AgroClimaInt({ sample, downloads }) {
             <td class="r num" style=${{ color: r.hoje < 0 ? TONS.high : undefined }}>${fmtP(r.hoje)} <small style=${{ color: 'var(--muted)' }}>(${r.ultAno})</small></td></tr>`; })}</tbody></table></div>` : null}<//>`])}
   </div>`;
 
+  const Xseca = useMemo(() => { const o = {}; for (let y = 2000; y <= 2025; y++) if (climA[y] != null) o[y] = seca.includes(y) ? 1 : 0; return o; }, [climA, seca]);
+  const ver = useMemo(() => MA.map(r => { const cs = agcBest(AGC_LAGS.map(l => agcCorr(Xseca, r.Y, l, 'Pearson'))); let dif = null;
+    if (cs && cs.xs) { const a = cs.ys.filter((_, i) => cs.xs[i] === 1), b = cs.ys.filter((_, i) => cs.xs[i] === 0); if (a.length && b.length) dif = d3.mean(a) - d3.mean(b); }
+    return { V: r.V, cc: r.b, cs, dif, ns: cs && cs.xs ? cs.xs.filter(x => x === 1).length : 0 }; }), [MA, Xseca]);
+  const vered = c => !c || c.r == null ? ['Sem dados', 'nd'] : c.p < 0.05 ? ['Sim', 'sim'] : c.p < 0.1 ? ['Indício', 'ind'] : ['Não', 'nao'];
+  const forca = r => Math.abs(r) >= 0.6 ? 'forte' : Math.abs(r) >= 0.4 ? 'moderada' : 'fraca';
+  const BADGE = { sim: ['var(--ok, #2E8F57)', '#fff'], ind: ['var(--warn, #B98A0F)', '#fff'], nao: ['transparent', 'var(--muted)'], nd: ['transparent', 'var(--muted)'] };
+  const Bdg = ([t, k]) => html`<span style=${{ display: 'inline-block', minWidth: 58, textAlign: 'center', padding: '1px 8px', borderRadius: 10, fontSize: 12, fontWeight: 700, background: BADGE[k][0], color: BADGE[k][1], border: k === 'nao' || k === 'nd' ? '1px solid var(--line)' : '0' }}>${t}</span>`;
+  const verF = ver.filter(x => grp === 'todos' || x.V.g === grp), simC = verF.filter(x => x.cc && x.cc.p < 0.05), simS = verF.filter(x => x.cs && x.cs.p < 0.05);
+  const leitura = x => { const c = x.cc && x.cc.p < 0.1, sc = x.cs && x.cs.p < 0.1, inv = c && x.cc.r < 0;
+    if (c && sc) return (x.dif < 0 ? 'Cai nos anos de seca' : 'Sobe nos anos de seca') + ' e ' + (inv ? 'anda no sentido inverso da chuva' : 'acompanha o volume de chuva');
+    if (c) return (inv ? 'Anda no sentido inverso da chuva' : 'Acompanha o volume de chuva') + '; a diferença nos anos de seca não é significativa';
+    if (sc) return (x.dif < 0 ? 'Cai' : 'Sobe') + ' nos anos de seca, sem relação linear com o volume de chuva';
+    return 'Sem correlação detectada no período';
+  };
   const corrTab = html`<div style=${{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 14 }}>
     <div class="row" style=${{ gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
       <label class="f">Indicador climático<select value=${drv} onChange=${e => setDrv(e.target.value)}>${AGC_DRV.map(d => html`<option key=${d[0]} value=${d[0]}>${d[1]}</option>`)}</select></label>
       <label class="f">Transformação da série<select value=${tr} onChange=${e => setTr(e.target.value)}><option value="tend">Desvio da tendência (recomendado)</option><option value="var">Variação anual</option><option value="nivel">Nível (sem ajuste)</option></select></label>
       <label class="f">Grupo<select value=${grp} onChange=${e => setGrp(e.target.value)}><option value="todos">Todos</option>${['Lavouras', 'Pecuária', 'Aquicultura', 'Extrativismo', 'Economia', 'Crédito rural'].map(g => html`<option key=${g} value=${g}>${g}</option>`)}</select></label>
       <button class="btn" onClick=${exportCSV}>Exportar correlações (CSV)</button>${msg && html`<span class="note" style=${{ margin: 0 }}>${msg}</span>`}</div>
+    <div class="iblock" style=${{ margin: 0 }}><b style=${{ fontSize: 14 }}>Existe correlação? · ${F.nome}${grp !== 'todos' ? ' · ' + grp : ''}</b>
+      <div style=${{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 8 }}>
+        <div style=${{ flex: '1 1 260px', background: 'var(--panel, #fff)', border: '1px solid var(--line)', borderRadius: 8, padding: '8px 12px' }}><div style=${{ fontSize: 12, color: 'var(--muted)' }}>Com o volume de chuva</div><div style=${{ fontSize: 22, fontWeight: 700 }}>${simC.length} <span style=${{ fontSize: 13, fontWeight: 400, color: 'var(--muted)' }}>de ${verF.length} variáveis</span></div><div style=${{ fontSize: 12, color: 'var(--muted)' }}>com correlação significativa ${'(p < 0,05)'}</div></div>
+        <div style=${{ flex: '1 1 260px', background: 'var(--panel, #fff)', border: '1px solid var(--line)', borderRadius: 8, padding: '8px 12px' }}><div style=${{ fontSize: 12, color: 'var(--muted)' }}>Com a ocorrência de seca</div><div style=${{ fontSize: 22, fontWeight: 700 }}>${simS.length} <span style=${{ fontSize: 13, fontWeight: 400, color: 'var(--muted)' }}>de ${verF.length} variáveis</span></div><div style=${{ fontSize: 12, color: 'var(--muted)' }}>mudam de forma significativa nos anos de seca (${seca.join(', ') || 'nenhum'})</div></div></div>
+      <div class="scroll-x" style=${{ marginTop: 10 }}><table class="tbl" style=${{ fontSize: 12.5, minWidth: 820 }}><thead><tr><th>Variável</th><th>Com o volume de chuva</th><th>Com a ocorrência de seca</th><th>Leitura</th></tr></thead>
+        <tbody>${verF.map(x => html`<tr key=${x.V.k} style=${{ cursor: 'pointer', fontWeight: x.V.k === k ? 700 : 400 }} onClick=${() => setSel(x.V.k)}><td>${x.V.n}${x.V.ce && F.tipo !== 'ce' ? html` <small style=${{ color: 'var(--muted)' }}>· Ceará</small>` : ''}</td>
+          <td style=${{ whiteSpace: 'nowrap' }}>${Bdg(vered(x.cc))} ${x.cc && x.cc.r != null ? html`<span style=${{ fontSize: 12 }}>${x.cc.p < 0.1 ? forca(x.cc.r) + ', ' + (x.cc.r > 0 ? 'direta' : 'inversa') : ''}</span> <small style=${{ color: 'var(--muted)' }}>r ${nf(x.cc.r, 2)} · ${agcLagLab(x.cc.lag)} · n ${x.cc.n}</small>` : ''}</td>
+          <td style=${{ whiteSpace: 'nowrap' }}>${Bdg(vered(x.cs))} ${x.cs && x.cs.r != null ? html`<span style=${{ fontSize: 12, color: x.cs.p < 0.1 ? undefined : 'var(--muted)' }}>${x.dif != null ? (x.cs.p < 0.1 ? '' : 'dif. ') + (x.dif < 0 ? 'cai ' : 'sobe ') + fmtPP(Math.abs(x.dif), x.V.lvl).replace('+', '') : ''}</span> <small style=${{ color: 'var(--muted)' }}>r ${nf(x.cs.r, 2)} · ${agcLagLab(x.cs.lag)} · ${x.ns} anos secos</small>` : ''}</td>
+          <td style=${{ fontSize: 12 }}>${leitura(x)}</td></tr>`)}</tbody></table></div>
+      <div style=${{ fontSize: 11.5, color: 'var(--muted)', marginTop: 6, lineHeight: 1.5 }}><b>Sim</b>: ${'p < 0,05'} · <b>Indício</b>: p entre 0,05 e 0,10 · <b>Não</b>: p ≥ 0,10. Volume de chuva = anomalia da chuva anual da bacia (Pearson ou Spearman). Ocorrência de seca = ano com chuva 20% ou mais abaixo da média (correlação ponto-bisserial); "cai/sobe" é a diferença média entre anos de seca e demais anos, no desvio da tendência. Testadas as defasagens t a t+3 anos; vale a de maior |r|. Correlação não prova causa. Emprego formal e crédito mensal × SPI-12 estão nas tabelas mensais abaixo.</div></div>
+    <b style=${{ fontSize: 13 }}>Detalhe por defasagem</b>
     <div class="note" style=${{ marginTop: 0 }}>Cada célula é a correlação entre ${DV[2]} no ano t − defasagem e o ${trLab} da variável no ano t. Azul: mais chuva acompanha resultado maior; vermelho: o contrário. ${'* p < 0,10 · ** p < 0,05 · *** p < 0,01'}. Clique numa linha para ver o gráfico e a interpretação. ${drv === 'verm' ? 'No veranico o sinal esperado é negativo (mais meses secos, menor produção).' : ''}</div>
     <div class="scroll-x"><table class="tbl" style=${{ minWidth: 760, fontSize: 12.5 }}><thead><tr><th>Variável</th><th>Fonte</th>${AGC_LAGS.map(l => html`<th key=${l} class="r">${agcLagLab(l)}</th>`)}<th class="r">n</th><th>Método</th><th class="r">Melhor defasagem</th><th class="r">Sensibilidade</th></tr></thead>
       <tbody>${M.filter(r => grp === 'todos' || r.V.g === grp).map(r => html`<tr key=${r.V.k} style=${{ cursor: 'pointer', fontWeight: r.V.k === k ? 700 : 400 }} onClick=${() => setSel(r.V.k)}><td>${r.V.n} <small style=${{ color: 'var(--muted)' }}>${r.V.u}${r.V.ce && F.tipo !== 'ce' ? ' · Ceará' : ''}</small></td><td style=${{ fontSize: 11.5, color: 'var(--muted)', whiteSpace: 'nowrap' }}>${r.V.t}</td>
