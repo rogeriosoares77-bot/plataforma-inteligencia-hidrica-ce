@@ -7994,7 +7994,7 @@ function DiagBloco({ titulo, badge, cor, txt, sub, p, children }) {
     <div style=${{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><b style=${{ fontSize: 14 }}>${titulo}</b><span style=${{ background: cor, color: '#fff', borderRadius: 5, padding: '1px 8px', fontWeight: 700, fontSize: 12.5 }}>${badge}</span></div>
     <div style=${{ fontSize: 13.5, lineHeight: 1.45 }}>${txt}</div>${sub && html`<div style=${{ fontSize: 12, color: 'var(--muted)' }}>${sub}</div>`}${children}<${PontosLista} p=${p} /></div>`;
 }
-function DiagMunBacia({ mn, setMn, byN, nav }) {
+function DiagMun({ mn, byN }) {
   const r = byN.get(mn), m = r.m, o = r.o, i = r.i, base = iragMunC(m, 'normal'), bn = i.bn, B = BACD[bn], bp = bacPress(bn), d = { m, o, base, B, bp };
   const BD = useMemo(() => { const rs = B.ms.map(x => byN.get(x.n)), w = rs.map(x => Math.max(x.m.cons, 0.01)), T = sum(w), oo = rs.filter(x => x.o);
     const wo = oo.map(x => Math.max(x.m.cons, 0.01)), To = sum(wo), comp = Object.fromEntries(Object.keys(W0).map(k => [k, sum(oo.map((x, j) => x.o.comp[k] * wo[j])) / To]));
@@ -8004,8 +8004,7 @@ function DiagMunBacia({ mn, setMn, byN, nav }) {
   const dB = { m: { des: d3.mean(B.ms, x => x.des), slope: d3.mean(B.ms, x => x.slope), ndvi: d3.mean(B.ms, x => x.ndvi) }, o: { r: BD.r }, base: { vol: BD.vol }, B, bp };
   const loc = bp.sis ? 'Sistema Jaguaribe–Metropolitano' : 'Bacia ' + bn, m3 = v => nf(Math.round(v)) + ' m³', dM = m.eco ? sum(m.eco.d19) * 1e3 : m.cons * 1e6;
   const tx = v => v > 0.62 || v < 0.12 ? '#fff' : '#1a1a1a';
-  return html`<div class="card c12"><div class="ch"><div><h2>Diagnóstico · ${mn} e bacia ${bn}</h2><div class="sub">Clique em um município no mapa ou escolha na lista · texto gerado por regras a partir dos indicadores, sem IA</div></div>
-      <div style=${{ display: 'flex', gap: 8, alignItems: 'center' }}><select value=${mn} onChange=${e => setMn(e.target.value)} aria-label="Município">${GEO.mun.map(x => x.n).sort((a, b) => a.localeCompare(b, 'pt')).map(n => html`<option key=${n} value=${n}>${n}</option>`)}</select><button class="lnk" onClick=${() => nav('territorio/ischt')}>ver no Território →</button></div></div>
+  return html`<div>
     <div style=${{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,440px),1fr))', gap: 12 }}>
       ${o ? html`<${DiagBloco} titulo=${'Vulnerabilidade observada · ' + mn} badge=${`IVHE ${i100(o.v)} · ${o.cls}`} cor=${iragScale(o.v)} txt=${IVHE_TXT[o.cls]}
         sub=${`${POBS_PER.qc[0]}: ${nf(o.obs)} mm, ${nf(o.r * 100, 0)}% da normal (${nf(o.clim)} mm) · ${OP_N[o.ck]}`} p=${pontosIVHE(o.comp, d)} />` : html`<div class="note">Sem dado de chuva observada para ${mn}.</div>`}
@@ -8021,7 +8020,60 @@ function DiagMunBacia({ mn, setMn, byN, nav }) {
           <span>Água ofertada (açudes monitorados)</span><b style=${{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>${m3(bp.vol * 1e6)}</b>
           <span>Demanda/oferta</span><b style=${{ textAlign: 'right' }}>${nf(bp.ratio, 2)}${bp.ratio > 1 ? ' · um ano de demanda esgota a reserva' : ''}</b></div></${DiagBloco}>
     </div>
-    <div style=${{ fontSize: 11.5, color: 'var(--muted)', marginTop: 8 }}>Indicadores de 0 a 100. No IVHE, valor alto indica mais vulnerabilidade: ponto crítico a partir de 60, positivo até 30. No ISCHT, valor alto indica mais capacidade: ponto crítico abaixo de 45, positivo a partir de 70.</div></div>`;
+  </div>`;
+}
+// agregação de IVHE e ISCHT para um conjunto de municípios (bacia ou Ceará), ponderada pela demanda de água
+function diagAgg(rs) {
+  const w = rs.map(x => Math.max(x.m.cons, 0.01)), T = sum(w), oo = rs.filter(x => x.o), wo = oo.map(x => Math.max(x.m.cons, 0.01)), To = sum(wo) || 1;
+  const comp = Object.fromEntries(Object.keys(W0).map(k => [k, sum(oo.map((x, j) => x.o.comp[k] * wo[j])) / To]));
+  const x = Object.fromEntries(Object.keys(ISCHT_W).map(k => [k, sum(rs.map((y, j) => y.i.x[k] * w[j])) / T])), v = sum(oo.map((y, j) => y.o.v * wo[j])) / To;
+  const r = sum(oo.map((y, j) => y.o.r * wo[j])) / To, cnt = c => oo.filter(y => y.o.cls === c).length, iv = sum(rs.map((y, j) => y.i.v * w[j])) / T;
+  return { comp, x, v, cls: classe(v), r, cnt, n: rs.length, iv, it: terrOf(iv), nA: rs.filter(y => y.i.t === 'A').length, nB: rs.filter(y => y.i.t === 'B').length, nC: rs.filter(y => y.i.t === 'C').length,
+    vol: d3.mean(rs, y => iragMunC(y.m, 'normal').vol), pior: oo.slice().sort((a, b) => b.o.v - a.o.v).slice(0, 3).map(y => y.m.n),
+    mDes: d3.mean(rs, y => y.m.des), mSlope: d3.mean(rs, y => y.m.slope), mNdvi: d3.mean(rs, y => y.m.ndvi) };
+}
+function DiagAggView({ titulo, rs, B, bp, loc, ib, linhas, onLinha, colNome }) {
+  const A = useMemo(() => diagAgg(rs), [titulo]), m3 = v => nf(Math.round(v)) + ' m³';
+  const d = { m: { des: A.mDes, slope: A.mSlope, ndvi: A.mNdvi }, o: { r: A.r }, base: { vol: A.vol }, B, bp };
+  const iv = ib ? ib.v : A.iv, it = ib ? ib.t : A.it, nA = ib ? ib.nA : A.nA, nB = ib ? ib.nB : A.nB, nC = ib ? ib.nC : A.nC;
+  return html`<div style=${{ display: 'grid', gap: 12 }}><div style=${{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,440px),1fr))', gap: 12 }}>
+    <${DiagBloco} titulo=${'Vulnerabilidade observada · ' + titulo} badge=${`IVHE ${i100(A.v)} · ${A.cls}`} cor=${iragScale(A.v)} txt=${IVHE_TXT[A.cls].replace('O município', titulo === 'Ceará' ? 'O estado' : 'A bacia').replace('está exposto', titulo === 'Ceará' ? 'está exposto' : 'está exposta')}
+      sub=${`${A.n} municípios: ${['Crítico', 'Alto', 'Médio', 'Baixo'].map(c => `${A.cnt(c)} ${c.toLowerCase()}`).join(' · ')} · mais vulneráveis: ${A.pior.join(', ')} · média ponderada pela demanda de água`} p=${pontosIVHE(A.comp, d)} />
+    <${DiagBloco} titulo=${'Capacidade de suporte · ' + titulo} badge=${`ISCHT ${nf(iv, 0)} · ${TERR[it].n.split(' · ')[0]}`} cor=${TERR[it].cor} txt=${ISCHT_TXT[it]}
+      sub=${`${nA} municípios no Território A · ${nB} no B · ${nC} no C`} p=${pontosISCHT(A.x, d)}>
+      <div style=${{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '1px 10px', fontSize: 12.5, padding: '6px 8px', background: 'var(--panel2)', borderRadius: 6 }}>
+        <span style=${{ gridColumn: '1/-1', fontWeight: 700 }}>${loc}</span>
+        <span>Água demandada</span><b style=${{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>${m3(bp.dem * 1e6)}/ano</b>
+        <span>Água ofertada (açudes monitorados)</span><b style=${{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>${m3(bp.vol * 1e6)}</b>
+        <span>Demanda/oferta</span><b style=${{ textAlign: 'right' }}>${nf(bp.ratio, 2)}${bp.ratio > 1 ? ' · um ano de demanda esgota a reserva' : ''}</b></div></${DiagBloco}></div>
+    <div><b style=${{ fontSize: 13 }}>${colNome === 'Bacia' ? 'Bacias hidrográficas do Ceará' : 'Municípios da bacia'} · clique para detalhar</b>
+      <div class="scroll-x" style=${{ maxHeight: 360, overflow: 'auto' }}><table class="tbl" style=${{ fontSize: 12.5 }}><thead><tr><th>${colNome}</th><th class="r">IVHE</th><th>Vulnerabilidade</th><th class="r">ISCHT</th><th>Território</th>${colNome === 'Bacia' ? html`<th class="r">Açudes</th>` : null}</tr></thead>
+        <tbody>${linhas.map(l => html`<tr key=${l.n} style=${{ cursor: 'pointer' }} onClick=${() => onLinha(l.n)}><td>${l.n}</td><td class="r num">${l.ivhe == null ? '—' : i100(l.ivhe)}</td><td>${l.ivhe == null ? '—' : html`<span style=${{ background: iragScale(l.ivhe), color: '#fff', borderRadius: 4, padding: '0 6px', fontSize: 11.5 }}>${classe(l.ivhe)}</span>`}</td>
+          <td class="r num">${nf(l.ischt, 0)}</td><td><span style=${{ background: TERR[l.t].cor, color: '#fff', borderRadius: 4, padding: '0 6px', fontSize: 11.5 }}>${TERR[l.t].n.split(' · ')[0]}</span></td>${colNome === 'Bacia' ? html`<td class="r num">${nf(l.pct, 1)}%</td>` : null}</tr>`)}</tbody></table></div></div></div>`;
+}
+function DiagMunBacia({ mn, setMn, byN, nav }) {
+  const [esc, setEsc] = useState('mun'), [bsel, setBsel] = useState(null);
+  useEffect(() => { setEsc('mun'); setBsel(null); }, [mn]);
+  const bnMun = byN.get(mn).i.bn, bn = bsel || bnMun;
+  const titulo = esc === 'mun' ? `${mn} e bacia ${bnMun}` : esc === 'bac' ? `bacia ${bn}` : 'Ceará';
+  const toMun = n => { setMn(n); setEsc('mun'); setBsel(null); }, toBac = b => { setBsel(b); setEsc('bac'); };
+  let corpo;
+  if (esc === 'mun') corpo = html`<${DiagMun} mn=${mn} byN=${byN} />`;
+  else if (esc === 'bac') { const B = BACD[bn], bp = bacPress(bn), rs = B.ms.map(x => byN.get(x.n));
+    corpo = html`<${DiagAggView} key=${bn} titulo=${'bacia ' + bn} rs=${rs} B=${B} bp=${bp} ib=${ischtBac(bn)} loc=${bp.sis ? 'Sistema Jaguaribe–Metropolitano' : 'Bacia ' + bn} colNome="Município" onLinha=${toMun}
+      linhas=${rs.map(r => ({ n: r.m.n, ivhe: r.o ? r.o.v : null, ischt: r.i.v, t: r.i.t })).sort((a, b) => (b.ivhe ?? -1) - (a.ivhe ?? -1))} />`; }
+  else { const rs = GEO.mun.map(m => byN.get(m.n)), vol = sum(BAC_N.map(b => BACD[b].vol)), cap = sum(BAC_N.map(b => BACD[b].cap)), dem = sum(BAC_N.map(b => sum(BACD[b].d19)));
+    const B = { pct: vol / cap * 100 }, bp = { dem, vol, ratio: dem / Math.max(vol, 1), sis: false };
+    const linhas = BAC_N.map(b => { const a = diagAgg(BACD[b].ms.map(x => byN.get(x.n))), ib = ischtBac(b); return { n: b, ivhe: a.v, ischt: ib.v, t: ib.t, pct: BACD[b].pct }; }).sort((a, b) => a.ischt - b.ischt);
+    corpo = html`<${DiagAggView} key="ce" titulo="Ceará" rs=${rs} B=${B} bp=${bp} ib=${null} loc="Ceará · 12 bacias" colNome="Bacia" onLinha=${toBac} linhas=${linhas} />`; }
+  return html`<div class="card c12"><div class="ch"><div><h2>Diagnóstico · ${titulo}</h2><div class="sub">Escolha a escala e o local, ou clique em um município no mapa · texto gerado por regras a partir dos indicadores, sem IA</div></div>
+      <div style=${{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div class="seg" role="group" aria-label="Escala do diagnóstico">${[['mun', 'Município'], ['bac', 'Bacia hidrográfica'], ['ce', 'Ceará']].map(([k, l]) => html`<button key=${k} aria-pressed=${esc === k} onClick=${() => { setEsc(k); if (k === 'bac' && !bsel) setBsel(bnMun); }}>${l}</button>`)}</div>
+        ${esc === 'mun' && html`<select value=${mn} onChange=${e => setMn(e.target.value)} aria-label="Município">${GEO.mun.map(x => x.n).sort((a, b) => a.localeCompare(b, 'pt')).map(n => html`<option key=${n} value=${n}>${n}</option>`)}</select>`}
+        ${esc === 'bac' && html`<select value=${bn} onChange=${e => setBsel(e.target.value)} aria-label="Bacia hidrográfica">${BAC_N.slice().sort((a, b) => a.localeCompare(b, 'pt')).map(n => html`<option key=${n} value=${n}>${n}</option>`)}</select>`}
+        <button class="lnk" onClick=${() => nav('territorio/ischt')}>ver no Território →</button></div></div>
+    ${corpo}
+    <div style=${{ fontSize: 11.5, color: 'var(--muted)', marginTop: 8 }}>Indicadores de 0 a 100. No IVHE, valor alto indica mais vulnerabilidade: ponto crítico a partir de 60, positivo até 30. No ISCHT, valor alto indica mais capacidade: ponto crítico abaixo de 45, positivo a partir de 70. Bacia e Ceará: médias ponderadas pela demanda de água dos municípios.</div></div>`;
 }
 function VisaoGeral({ nav }) {
   const [lay, setLay] = useState('ischt'), [mn, setMn] = useState(null);
