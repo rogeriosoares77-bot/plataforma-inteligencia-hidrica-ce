@@ -8036,7 +8036,7 @@ function DiagAggView({ titulo, rs, B, bp, loc, ib, linhas, onLinha, colNome }) {
   const A = useMemo(() => diagAgg(rs), [titulo]), m3 = v => nf(Math.round(v)) + ' m³';
   const d = { m: { des: A.mDes, slope: A.mSlope, ndvi: A.mNdvi }, o: { r: A.r }, base: { vol: A.vol }, B, bp };
   const iv = ib ? ib.v : A.iv, it = ib ? ib.t : A.it, nA = ib ? ib.nA : A.nA, nB = ib ? ib.nB : A.nB, nC = ib ? ib.nC : A.nC;
-  return html`<div style=${{ display: 'grid', gap: 12 }}><div style=${{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,440px),1fr))', gap: 12 }}>
+  return html`<div style=${{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 12 }}><div style=${{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,440px),1fr))', gap: 12 }}>
     <${DiagBloco} titulo=${'Vulnerabilidade observada · ' + titulo} badge=${`IVHE ${i100(A.v)} · ${A.cls}`} cor=${iragScale(A.v)} txt=${IVHE_TXT[A.cls].replace('O município', titulo === 'Ceará' ? 'O estado' : 'A bacia').replace('está exposto', titulo === 'Ceará' ? 'está exposto' : 'está exposta')}
       sub=${`${A.n} municípios: ${['Crítico', 'Alto', 'Médio', 'Baixo'].map(c => `${A.cnt(c)} ${c.toLowerCase()}`).join(' · ')} · mais vulneráveis: ${A.pior.join(', ')} · média ponderada pela demanda de água`} p=${pontosIVHE(A.comp, d)} />
     <${DiagBloco} titulo=${'Capacidade de suporte · ' + titulo} badge=${`ISCHT ${nf(iv, 0)} · ${TERR[it].n.split(' · ')[0]}`} cor=${TERR[it].cor} txt=${ISCHT_TXT[it]}
@@ -8046,7 +8046,7 @@ function DiagAggView({ titulo, rs, B, bp, loc, ib, linhas, onLinha, colNome }) {
         <span>Água demandada</span><b style=${{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>${m3(bp.dem * 1e6)}/ano</b>
         <span>Água ofertada (açudes monitorados)</span><b style=${{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>${m3(bp.vol * 1e6)}</b>
         <span>Demanda/oferta</span><b style=${{ textAlign: 'right' }}>${nf(bp.ratio, 2)}${bp.ratio > 1 ? ' · um ano de demanda esgota a reserva' : ''}</b></div></${DiagBloco}></div>
-    <div><b style=${{ fontSize: 13 }}>${colNome === 'Bacia' ? 'Bacias hidrográficas do Ceará' : 'Municípios da bacia'} · clique para detalhar</b>
+    <div style=${{ minWidth: 0 }}><b style=${{ fontSize: 13 }}>${colNome === 'Bacia' ? 'Bacias hidrográficas do Ceará' : 'Municípios da bacia'} · clique para detalhar</b>
       <div class="scroll-x" style=${{ maxHeight: 360, overflow: 'auto' }}><table class="tbl" style=${{ fontSize: 12.5 }}><thead><tr><th>${colNome}</th><th class="r">IVHE</th><th>Vulnerabilidade</th><th class="r">ISCHT</th><th>Território</th>${colNome === 'Bacia' ? html`<th class="r">Açudes</th>` : null}</tr></thead>
         <tbody>${linhas.map(l => html`<tr key=${l.n} style=${{ cursor: 'pointer' }} onClick=${() => onLinha(l.n)}><td>${l.n}</td><td class="r num">${l.ivhe == null ? '—' : i100(l.ivhe)}</td><td>${l.ivhe == null ? '—' : html`<span style=${{ background: iragScale(l.ivhe), color: '#fff', borderRadius: 4, padding: '0 6px', fontSize: 11.5 }}>${classe(l.ivhe)}</span>`}</td>
           <td class="r num">${nf(l.ischt, 0)}</td><td><span style=${{ background: TERR[l.t].cor, color: '#fff', borderRadius: 4, padding: '0 6px', fontSize: 11.5 }}>${TERR[l.t].n.split(' · ')[0]}</span></td>${colNome === 'Bacia' ? html`<td class="r num">${nf(l.pct, 1)}%</td>` : null}</tr>`)}</tbody></table></div></div></div>`;
