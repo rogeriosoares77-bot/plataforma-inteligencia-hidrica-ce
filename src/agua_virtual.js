@@ -3,7 +3,7 @@ const VW = __VW__;
 const VW_PRELIM = 2026;
 const vwInter = M => sum(M.map((r, i) => sum(r) - r[i]));
 function AguaVirtualSerie({ downloads }) {
-  const N = VW.rh.length, [y, setY] = useState(VW.anos[VW.anos.length - 1]), [intra, setIntra] = useState(false), [sel, setSel] = useState(null), [msg, setMsg] = useState('');
+  const N = VW.rh.length, [y, setY] = useState(VW.anos[VW.anos.length - 1]), [intra, setIntra] = useState(true), [sel, setSel] = useState(null), [msg, setMsg] = useState('');
   const [show, hide] = useTip();
   const t = VW.anos.indexOf(y), M = VW.M[t], M0 = VW.M[0], nome = n => n === 'Metropolitanas' ? 'Metropolitana' : n;
   const tot = sum(M.map(sum)), inter = vwInter(M), inter0 = vwInter(M0);
@@ -25,7 +25,7 @@ function AguaVirtualSerie({ downloads }) {
       <div class="sub">2013: matriz da MIPRH-CE (Tabela 17). 2014 a 2025: estimativa anual. ${VW_PRELIM}: preliminar. Linhas = origem (saídas) · colunas = destino (entradas)</div></div><span class="src">estimativa</span></div>
     <div class="row" style=${{ gap: 12, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 10 }}>
       <label class="f">Ano<select value=${y} onChange=${e => setY(+e.target.value)}>${VW.anos.map(a => html`<option key=${a} value=${a}>${a}${a === 2013 ? ' (base MIPRH-CE)' : a === VW_PRELIM ? ' (preliminar)' : ''}</option>`)}</select></label>
-      <label style=${{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}><input type="checkbox" checked=${intra} onChange=${e => setIntra(e.target.checked)} /> Incluir fluxos internos de cada região (diagonal)</label>
+      <label style=${{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}><input type="checkbox" checked=${intra} onChange=${e => setIntra(e.target.checked)} /> Incluir fluxos internos de cada região (diagonal) nos totais</label>
       <button class="btn" onClick=${csv}>Baixar série completa (CSV)</button>${msg && html`<span class="note" style=${{ margin: 0 }}>${msg}</span>`}</div>
     <div class="kpis" style=${{ marginBottom: 12 }}>
       <div class="kpi"><div class="l">Fluxo entre regiões · ${y}</div><div class="v">${nf(inter, 1)} hm³</div><div class="s">${fmtP((inter / inter0 - 1) * 100)} em relação a 2013 (${nf(inter0, 1)} hm³)</div></div>
@@ -47,7 +47,7 @@ function AguaVirtualSerie({ downloads }) {
       <thead><tr><th class="corner">Regiões · ${y}</th>${VW.rh.map((n, j) => html`<th key=${j} scope="col" class=${sel === j ? 'on' : ''} onClick=${() => setSel(sel === j ? null : j)}><span>${nome(n)}</span></th>`)}<th scope="col" class="tot"><span>Total</span></th></tr></thead>
       <tbody>${M.map((row, i) => html`<tr key=${i}><th scope="row" class=${sel === i ? 'on' : ''} onClick=${() => setSel(sel === i ? null : i)}>${nome(VW.rh[i])}</th>
         ${row.map((v, j) => { const dim = sel != null && sel !== i && sel !== j, hid = !intra && i === j; return html`<td key=${j} class=${'num' + (i === j ? ' diag' : '')} style=${{ background: hid ? 'transparent' : bg(v, dim), color: hid ? 'var(--muted)' : fg(v), opacity: dim ? 0.45 : 1 }}
-          onMouseMove=${e => show(e, `<b>${nome(VW.rh[i])} → ${nome(VW.rh[j])}</b>${nf(v, 2)} hm³ em ${y}${i === j ? ' (fluxo interno)' : ''}<br>2013: ${nf(M0[i][j], 2)} hm³ (${fmtP(M0[i][j] ? (v / M0[i][j] - 1) * 100 : null)})`)} onMouseLeave=${hide}>${nf(v, 2)}</td>`; })}
+          onMouseMove=${e => show(e, `<b>${nome(VW.rh[i])} → ${nome(VW.rh[j])}</b>${nf(v, 2)} hm³ em ${y}${i === j ? ' (fluxo interno)' : ''}<br>2013: ${nf(M0[i][j], 2)} hm³ (${fmtP(M0[i][j] ? (v / M0[i][j] - 1) * 100 : null)})`)} onMouseLeave=${hide}>${hid ? '—' : nf(v, 2)}</td>`; })}
         <td class="num tot">${nf(intra ? sum(row) : sum(row) - row[i], 2)}</td></tr>`)}</tbody>
       <tfoot><tr><th scope="row">Total</th>${VW.rh.map((n, j) => html`<td key=${j} class="num tot">${nf(sum(M.map(r => r[j])) - (intra ? 0 : M[j][j]), 2)}</td>`)}<td class="num tot">${nf(intra ? tot : inter, 2)}</td></tr></tfoot></table></div>
     <b style=${{ fontSize: 13, display: 'block', marginTop: 12 }}>Balanço de água virtual entre regiões · ${y}</b>
