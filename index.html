@@ -4875,9 +4875,9 @@ function ObjB() { // Retorno econômico do uso da água
   const [show, hide] = useTip();
   const medX = d3.median(pts, p => p.d), medY = d3.median(pts, p => p.m[k]);
   return html`<div class="grid">
-    <div class="card c7"><div class="ch"><div><h2>Consumo direto × retorno por m³</h2><div class="sub">32 setores · multiplicadores de produção, renda e emprego · escalas logarítmicas</div></div>
+    <div class="card c12"><div class="ch"><div><h2>Consumo direto × retorno por m³</h2><div class="sub">32 setores · multiplicadores de produção, renda e emprego · escalas logarítmicas</div></div>
       <div class="seg">${lab.map((l, i) => html`<button key=${i} aria-pressed=${k === i} onClick=${() => setK(i)}>${l.split(' ')[0]}</button>`)}</div></div>
-      <div class="scroll-x"><svg viewBox=${`0 0 ${W} ${H}`} style=${{ width: '100%', minWidth: 460, display: 'block' }} role="img" aria-label="Dispersão consumo direto versus retorno">
+      <div class="scroll-x"><svg viewBox=${`0 0 ${W} ${H}`} style=${{ width: '100%', maxWidth: 980, minWidth: 460, display: 'block', margin: '0 auto' }} role="img" aria-label="Dispersão consumo direto versus retorno">
         <rect x=${x(medX)} y=${m.t} width=${W - m.r - x(medX)} height=${y(medY) - m.t} fill="var(--ok)" fill-opacity=".06" />
         <rect x=${m.l} y=${y(medY)} width=${x(medX) - m.l} height=${H - m.b - y(medY)} fill="var(--crit)" fill-opacity=".05" />
         <line x1=${x(medX)} x2=${x(medX)} y1=${m.t} y2=${H - m.b} stroke="var(--line)" stroke-dasharray="4 3" /><line x1=${m.l} x2=${W - m.r} y1=${y(medY)} y2=${y(medY)} stroke="var(--line)" stroke-dasharray="4 3" />
@@ -4891,10 +4891,12 @@ function ObjB() { // Retorno econômico do uso da água
         ${pts.filter(p => [101, 303, 1301, 314, 601].includes(p.c)).map(p => html`<text key=${'l' + p.c} x=${x(Math.max(p.d, 0.005)) + 9} y=${y(p.m[k]) + 4} font-size="10.5" style=${{ fill: 'var(--fg)', paintOrder: 'stroke', stroke: 'var(--panel)', strokeWidth: 3 }}>${p.n.split(',')[0]}</text>`)}
       </svg></div>
       <div class="note">A agropecuária (círculo maior) usa 62% da água e devolve R$ ${nf(MULT32[101][0], 2)} de produção por m³. Setores industriais de alta tecnologia rendem milhares de reais por m³ com volumes muito pequenos.</div></div>
-    <div class="card c5"><div class="ch"><div><h2>Ranking de retorno · ${lab[k]}</h2><div class="sub">Os 12 setores com maior retorno por m³</div></div></div>
-      <table class="tbl"><thead><tr><th>#</th><th>Setor</th><th class="r">${lab[k].split(' (')[0]}</th><th class="r">Água (hm³)</th></tr></thead>
-        <tbody>${rank.slice(0, 12).map((p, i) => html`<tr key=${p.c}><td class="num" style=${{ color: 'var(--faint)' }}>${i + 1}</td><td><span class="dot" style=${{ background: GCOL[p.g], marginRight: 6 }}></span>${p.n}</td><td class="r num">${nf(p.m[k], k === 2 ? 2 : 0)}</td><td class="r num">${nf(p.d, p.d < 1 ? 3 : 1)}</td></tr>`)}</tbody></table>
-      <div class="note">Macrossetores (valor bruto da produção por m³): indústria R$ 573,94 · serviços R$ 249,89 · agropecuária R$ 8,04.</div></div>
+    <div class="card c12"><div class="ch"><div><h2>Ranking de retorno · ${lab[k]}</h2><div class="sub">Os 32 setores da MIPRH e as famílias, ordenados pelo retorno por m³ · clique no título de uma coluna para ordenar por ela</div></div></div>
+      <div class="scroll-x" style=${{ maxHeight: 620, overflow: 'auto' }}><table class="tbl" style=${{ fontSize: 12.5, minWidth: 720 }}><thead><tr><th>#</th><th>Setor</th><th>Grupo</th>${lab.map((l, i) => html`<th key=${i} class="r" style=${{ cursor: 'pointer', color: i === k ? 'var(--fg)' : undefined, textDecoration: i === k ? 'underline' : 'none' }} onClick=${() => setK(i)}>${['Produção (R$/m³)', 'Renda (R$/m³)', 'Emprego (mil m³)'][i]}</th>`)}<th class="r">Água (hm³)</th></tr></thead>
+        <tbody>${rank.map((p, i) => html`<tr key=${p.c}><td class="num" style=${{ color: 'var(--faint)' }}>${i + 1}</td><td><span class="dot" style=${{ background: GCOL[p.g], marginRight: 6 }}></span>${p.n}</td><td style=${{ fontSize: 11.5, color: 'var(--muted)' }}>${{ a: 'Agropecuária', i: 'Indústria', s: 'Serviços' }[p.g]}</td>
+          ${[0, 1, 2].map(j => html`<td key=${j} class="r num" style=${{ fontWeight: j === k ? 700 : 400 }}>${nf(p.m[j], j === 2 ? 2 : p.m[j] < 10 ? 2 : 0)}</td>`)}<td class="r num">${nf(p.d, p.d < 1 ? 3 : 1)}</td></tr>`)}
+          <tr style=${{ borderTop: '2px solid var(--line)' }}><td class="num" style=${{ color: 'var(--faint)' }}>—</td><td><span class="dot" style=${{ background: GCOL.f, marginRight: 6 }}></span>Famílias</td><td style=${{ fontSize: 11.5, color: 'var(--muted)' }}>Demanda final</td><td class="r" style=${{ color: 'var(--muted)' }}>—</td><td class="r" style=${{ color: 'var(--muted)' }}>—</td><td class="r" style=${{ color: 'var(--muted)' }}>—</td><td class="r num" title="Estimativa do diagrama de fluxos de água virtual (desagregação ilustrativa)">≈ 645</td></tr></tbody></table></div>
+      <div class="note">Famílias não produzem: na MIPRH aparecem como demanda final, sem multiplicador por m³. A água atribuída a elas (cerca de 645 hm³, quase metade do total) é a água virtual embutida nos bens e serviços que consomem, segundo o diagrama de fluxos da plataforma, cuja divisão entre destinos finais é ilustrativa. Macrossetores (valor bruto da produção por m³): indústria R$ 573,94 · serviços R$ 249,89 · agropecuária R$ 8,04.</div></div>
   </div>`;
 }
 function ObjC() { // Impacto do consumo setorial na estrutura regional
