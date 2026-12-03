@@ -8297,7 +8297,7 @@ function AgroClimaInt({ sample, downloads }) {
       ${children || null}</div>
     <details style=${{ borderTop: '1px solid var(--line)', padding: '7px 14px', fontSize: 11.5, color: 'var(--muted)' }}><summary style=${{ cursor: 'pointer' }}>Fonte e método</summary><div style=${{ marginTop: 4, lineHeight: 1.5 }}>${fonte}</div></details></article>`;
   const Sec = (t, sub, kids) => html`<section style=${{ display: 'grid', gap: 10 }}><div style=${{ borderBottom: '1px solid var(--line)', paddingBottom: 4 }}><h3 style=${{ margin: 0, fontSize: 15 }}>${t}</h3><div style=${{ fontSize: 12, color: 'var(--muted)' }}>${sub}</div></div>
-    <div style=${{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 480px), 1fr))', gap: 12, alignItems: 'stretch', gridAutoFlow: 'dense' }}>${kids}</div></section>`;
+    <div style=${{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 480px), 1fr))', gap: 12, alignItems: 'stretch' }}>${kids}</div></section>`;
   const impRows = ks => ks.map(imp).filter(Boolean);
   const TabImp = ({ ks }) => html`<div class="scroll-x"><table class="tbl tbx-skip" style=${{ fontSize: 12.5 }}><thead><tr><th>Indicador</th><th class="r">Nos anos de seca</th><th class="r">Nos demais anos</th><th class="r">Correlação com a chuva</th><th class="r">Efeito provável da chuva de ${AGC_YF}</th></tr></thead>
     <tbody>${impRows(ks).map(x => html`<tr key=${x.k}><td>${x.n}</td><td class="r num" style=${{ color: x.ms < -5 ? TONS.high : undefined, fontWeight: x.ms < -5 ? 700 : 400 }}>${fmtPP(x.ms, x.lvl)}</td><td class="r num">${fmtPP(x.mo, x.lvl)}</td><td class="r num">${x.cb && x.cb.p < 0.1 ? fmtR(x.cb) + ' (' + agcLagLab(x.cb.lag) + ')' : html`<span style=${{ color: 'var(--muted)' }}>sem evidência</span>`}</td><td class="r num">${x.c0 && x.c0.p < 0.1 ? fmtPP(x.pot, x.lvl) : html`<span style=${{ color: 'var(--muted)' }}>—</span>`}</td></tr>`)}</tbody></table></div>`;
@@ -8351,7 +8351,7 @@ function AgroClimaInt({ sample, downloads }) {
         fonte=${'COGERH (açudes em 19/11/2026; outorgas vigentes em 25/11/2026, sem repetidas) e SOHIDRA (poços, ago/2026). Índice de armazenamento = volume ÷ capacidade × 100. Disponibilidade = oferta − demanda. Área irrigada equivalente = V ÷ (3,5 m³/h/ha × 16 h × 365 dias).'} />`])}
 
     ${Sec('Impactos na produção, na renda e no crédito', 'O que aconteceu nos anos de seca, em relação à tendência de cada série', [
-      html`<${QA} key="6" n="6" q="Quais atividades agropecuárias estão mais expostas?" tone="warn"
+      html`<${QA} key="6" n="6" q="Quais atividades agropecuárias estão mais expostas?" tone="warn" wide=${true}
         head=${sens.length ? `${sens[0].V.n.split(' · ')[0]} é a atividade que mais depende da chuva` : 'Nenhuma atividade com associação significativa'}
         fonte=${'IBGE (PAM, PPM, PEVS) × FUNCEME, 2005–2025. Correlação entre a anomalia da chuva anual e o desvio de cada série em relação à tendência, defasagens de 0 a 3 anos; Pearson ou Spearman conforme a distribuição. * p < 0,10 · ** p < 0,05 · *** p < 0,01.'}>
         ${sens.length ? html`<div class="scroll-x"><table class="tbl tbx-skip" style=${{ fontSize: 12.5 }}><thead><tr><th>Atividade (indicador mais sensível)</th><th class="r">Correlação</th><th class="r">Reage em</th><th class="r">Se chover 10% menos</th></tr></thead>
@@ -8367,7 +8367,7 @@ function AgroClimaInt({ sample, downloads }) {
         items=${['O efetivo costuma cair no ano seguinte à seca, com venda e morte de animais por falta de forragem e água.']}
         fonte=${'IBGE · PPM (tabelas 3939, 74 e 94) × FUNCEME, 2005–2025. Mesmo método do item 7.'}>
         <${TabImp} ks=${['bov', 'cap', 'ovi', 'vacas', 'leite_q', 'leite_lv']} /><//>`,
-      html`<${QA} key="9" n="9" q="Qual o impacto sobre emprego, ocupação e renda?" tone=${iV && iV.ms < -3 ? 'warn' : 'info'}
+      html`<${QA} key="9" n="9" q="Qual o impacto sobre emprego, ocupação e renda?" wide=${true} tone=${iV && iV.ms < -3 ? 'warn' : 'info'}
         head=${iV && iV.ms != null ? `A renda da agropecuária (VAB) ficou ${fmtP(iV.ms)} da tendência nos anos de seca` : 'Sem anos de seca na série de renda'}
         stats=${[iV && iV.ms != null ? ['VAB agro na seca', fmtP(iV.ms), 'demais anos ' + fmtP(iV.mo), iV.ms < 0 ? 'high' : 'ok'] : null, resRAIS ? ['Emprego formal agro', nf(resRAIS[resRAIS.length - 1][1]), 'RAIS ' + resRAIS[resRAIS.length - 1][0]] : null, cagedB && cagedB.r != null ? ['Emprego × SPI-12', fmtR(cagedB), 'CAGED, ' + cagedB.n + ' meses'] : null]}
         items=${[cagedB && cagedB.r < 0 && cagedB.p < 0.1 ? 'O emprego com carteira cresceu mais em meses de pouca chuva. Ele se concentra na fruticultura irrigada, nas granjas e na aquicultura e depende pouco da chuva; não significa que a seca gere empregos.' : null,
