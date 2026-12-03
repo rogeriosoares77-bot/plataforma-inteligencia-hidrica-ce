@@ -381,6 +381,9 @@ function AgroClimaInt({ sample, downloads }) {
           <td style=${{ whiteSpace: 'nowrap' }}>${Bdg(vered(x.cs))} ${x.cs && x.cs.r != null ? html`<span style=${{ fontSize: 12, color: x.cs.p < 0.1 ? undefined : 'var(--muted)' }}>${x.dif != null ? (x.cs.p < 0.1 ? '' : 'dif. ') + (x.dif < 0 ? 'cai ' : 'sobe ') + fmtPP(Math.abs(x.dif), x.V.lvl).replace('+', '') : ''}</span>` : ''}</td>
           <td style=${{ fontSize: 12 }}>${leitura(x)}</td></tr>`)}</tbody></table></div>
       <div style=${{ fontSize: 11.5, color: 'var(--muted)', marginTop: 6, lineHeight: 1.5 }}><b>Sim</b>: ${'p < 0,05'} · <b>Indício</b>: p entre 0,05 e 0,10 · <b>Não</b>: p ≥ 0,10 · ocorrência de seca = ano com chuva 20% ou mais abaixo da média · correlação não prova causa. <button class="lnk" style=${{ whiteSpace: 'normal', textAlign: 'left' }} onClick=${agcIrMetodo}>Como foi calculado</button></div></div>
+    <div><div class="row" style=${{ gap: 12, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 6 }}><b style=${{ fontSize: 13, alignSelf: 'center' }}>Série no tempo</b>
+      <label class="f" style=${{ minWidth: 260 }}>Variável<select value=${k} onChange=${e => setSel(e.target.value)}>${['Lavouras', 'Pecuária', 'Aquicultura', 'Extrativismo', 'Economia', 'Crédito rural'].map(g => html`<optgroup key=${g} label=${g}>${AGC_VARS.filter(V => V.g === g).map(V => html`<option key=${V.k} value=${V.k}>${V.n}</option>`)}</optgroup>`)}</select></label></div>
+      <${AgcLinhas} X=${X} Y=${selR.Y} xl=${DV[1] + (DV[3] === '%' ? ', anomalia %' : ' (' + DV[3] + ')')} yl=${selR.V.n + ', ' + trLab} drought=${seca} /></div>
     <div class="iblock"><b>Leitura do resultado · ${selR.V.n} × ${DV[1].toLowerCase()}</b>
       <ol style=${{ margin: '6px 0 0', paddingLeft: 18, fontSize: 13, lineHeight: 1.6 }}>
         <li><b>Fonte:</b> FUNCEME (chuva da bacia) e IBGE ${selR.V.t} (${selR.V.n}).</li>
