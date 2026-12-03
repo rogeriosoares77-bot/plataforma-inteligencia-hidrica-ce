@@ -3940,7 +3940,7 @@ function OutorgasMapa({ mn, setMn }) {
   const selAll = useMemo(() => { const r = []; for (let k = 0; k < N; k++) {
     if (uso !== 'todos' && cat.uso[C.u[k]] !== uso) continue; if (tipo !== 'todos' && cat.tipo[C.t[k]] !== tipo) continue; if (bac !== 'todas' && cat.bacia[C.b[k]] !== bac) continue;
     if (sit === 'vigentes' && (cat.sit[C.s[k]] === 'ISENTO DE OUTORGA' || (C.f[k] >= 0 && C.f[k] < OUTG_HOJE))) continue; if (sit === 'isentos' && cat.sit[C.s[k]] !== 'ISENTO DE OUTORGA') continue;
-    if (cons && !usoEf(C.u[k]) && uso === 'todos') continue; r.push(k); } return r; }, [uso, tipo, bac, sit, cons]);
+    if (cons && !usoEf(C.u[k]) && uso === 'todos') continue; if (outgDup()[k]) continue; r.push(k); } return r; }, [uso, tipo, bac, sit, cons]);
   const sel = useMemo(() => ocu.size ? selAll.filter(k => !ocu.has(cat.uso[C.u[k]])) : selAll, [selAll, ocu]);
   const porMun = useMemo(() => { const a = GEO.mun.map(() => ({ n: 0, v: 0, q: 0 })); for (const k of sel) { const m = C.m[k]; if (m < 0) continue; a[m].n++; a[m].v += C.v[k]; a[m].q += C.q[k] / 100; } return a; }, [sel]);
   const val = (i) => met === 'n' ? porMun[i].n : met === 'vol' ? porMun[i].v / 1e6 : porMun[i].v / 1e3 / Math.max(1, GEO.mun[i].a || 1); // hm³ · mil m³/km²
@@ -3960,7 +3960,7 @@ function OutorgasMapa({ mn, setMn }) {
   useExport('Outorgas por município', GEO.mun.map((m, i) => ({ Município: m.n, 'Outorgas': porMun[i].n, 'Volume outorgado (hm³/ano)': +(porMun[i].v / 1e6).toFixed(3), 'Vazão (L/s)': +porMun[i].q.toFixed(1) })), [sel]);
   useExport('Outorgas do município selecionado', selMun.map(k => ({ Município: mn, Uso: (OUTG_USO[cat.uso[C.u[k]]] || [cat.uso[C.u[k]]])[0], Manancial: OUTG_TIPO[cat.tipo[C.t[k]]], 'Nome do manancial': OUTG.manancial[C.n[k]] || '', 'Volume (m³/ano)': C.v[k], 'Vazão (L/s)': C.q[k] / 100, 'Início': outgMes(C.i[k]), 'Fim': outgMes(C.f[k]), Lon: C.x[k] / 1000, Lat: C.y[k] / 1000 })), [sel, mn]);
   const Sel = (l, v, s, ops) => html`<label class="f">${l}<select value=${v} onChange=${e => s(e.target.value)}>${ops.map(([k, t]) => html`<option key=${k} value=${k}>${t}</option>`)}</select></label>`;
-  return html`<div class="card"><div class="ch"><div><h2>Mapa das outorgas de direito de uso da água</h2><div class="sub">${nf(N)} registros do Sistema de Outorgas da COGERH/SRH (outorgas vigentes, isenções e transferências). Clique num município para ver suas outorgas e usá-lo na pré-análise acima.</div></div><span class="pill">COGERH · ${nf(N)} pontos</span></div>
+  return html`<div class="card"><div class="ch"><div><h2>Mapa das outorgas de direito de uso da água</h2><div class="sub">${nf(N)} registros do Sistema de Outorgas da COGERH/SRH (outorgas vigentes, isenções e transferências); ${nf(outgDup().n)} registros repetidos (mesmo ponto, uso, volume e vazão) ficam fora das somas. Clique num município para ver suas outorgas e usá-lo na pré-análise acima.</div></div><span class="pill">COGERH · ${nf(N)} pontos</span></div>
     <div class="row" style=${{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
       ${Sel('Tipo de uso', uso, setUso, [['todos', 'Todos os usos'], ...Object.entries(OUTG_USO).map(([k, v]) => [k, v[0]])])}
       ${Sel('Manancial', tipo, setTipo, [['todos', 'Todos'], ...cat.tipo.map(t => [t, OUTG_TIPO[t] || t])])}
@@ -4183,12 +4183,37 @@ function ChoquesDemanda() {
 const AIO_SIS = [['gotejamento', 'Gotejamento', 0.90], ['micro', 'Microaspersão', 0.85], ['pivo', 'Pivô central', 0.80], ['aspersao', 'Aspersão convencional', 0.75], ['sulco', 'Sulcos / inundação', 0.60]];
 let AIO_BAC_ = null; const aioBac = () => AIO_BAC_ || (AIO_BAC_ = (() => { const N = s => ATG_NORM(s).replace(/ /g, '_'); const al = { LITORANEA: 'Litoral' }; return OUTG.cat.bacia.map(b => al[b] || BAC_N.find(x => N(x) === b) || b); })());
 const f2 = v => v == null || !isFinite(v) ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function MapaAreaAjustada({ porMun, vbrMun, cult, sis, areaSimpl, sel, onPick }) {
+  const [met, setMet] = useState('aj');
+  const rows = GEO.mun.map((m, i) => { const r = porMun[i] || { v: 0, n: 0 }, vb = vbrMun(m), aj = r.v > 0 && vb > 0 ? r.v / vb : 0, si = r.v > 0 ? areaSimpl(r.v) : 0; return { m, b: BAC_OF(m.r), v: r.v, n: r.n, vb, aj, si, dif: si > 0 ? (aj / si - 1) * 100 : null }; });
+  const com = rows.filter(r => r.v > 0), val = r => met === 'aj' ? r.aj : r.dif;
+  const brA = [0.5, 0.75, 0.9, 0.97].map(q => d3.quantile(com.map(r => r.aj).sort(d3.ascending), q));
+  const palA = ['#EDF8E9', '#BAE4B3', '#74C476', '#31A354', '#006D2C'], brD = [-50, -25, 0, 25, 50], palD = ['#B2182B', '#EF8A62', '#FDDBC7', '#D1E5F0', '#67A9CF', '#2166AC'];
+  const cor = r => !(r.v > 0) ? '#E9ECEA' : met === 'aj' ? palA[d3.bisectRight(brA, r.aj)] : palD[d3.bisectRight(brD, r.dif)];
+  const leg = met === 'aj' ? palA.map((c, i) => [c, i === 0 ? 'até ' + nf(brA[0]) + ' ha' : i === 4 ? 'acima de ' + nf(brA[3]) + ' ha' : nf(brA[i - 1]) + ' a ' + nf(brA[i]) + ' ha'])
+    : palD.map((c, i) => [c, i === 0 ? 'menos de −50%' : i === 5 ? 'mais de +50%' : (brD[i - 1] > 0 ? '+' : '') + brD[i - 1] + '% a ' + (brD[i] > 0 ? '+' : '') + brD[i] + '%']);
+  const top = com.slice().sort((a, b) => b.aj - a.aj).slice(0, 12);
+  return html`<div style=${{ marginTop: 14 }}><div class="ch" style=${{ marginBottom: 6 }}><div><h3 style=${{ fontSize: 13.5, margin: 0 }}>Mapa da área tecnicamente ajustada · ${cult} · ${sis}</h3>
+      <div class="sub">Volume outorgado de cada município ÷ volume bruto por hectare da cultura, com a chuva normal do próprio município · clique para selecionar</div></div>
+      <div class="seg">${[['aj', 'Área ajustada (ha)'], ['dif', 'Diferença × área simplificada (%)']].map(([k, l]) => html`<button key=${k} aria-pressed=${met === k} onClick=${() => setMet(k)}>${l}</button>`)}</div></div>
+    <div class="grid"><div class="c7" style=${{ minWidth: 0 }}>
+      <${GeoMap} height=${380} fill=${m => cor(rows[GEO.mun.indexOf(m)])} picked=${sel} onPick=${m => m && onPick(m)}
+        tipFn=${m => { const r = rows[GEO.mun.indexOf(m)]; return `<b>${m.n}</b>${r.v > 0 ? `<br>Volume outorgado: ${f2(r.v / 1e6)} hm³/ano<br>Volume bruto: ${f2(r.vb)} m³/ha/ano<br>Área ajustada: ${f2(r.aj)} ha<br>Área simplificada: ${f2(r.si)} ha (${r.dif >= 0 ? '+' : ''}${f2(r.dif)}%)` : '<br>sem outorga no filtro'}`; }} />
+      <div style=${{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', fontSize: 12, marginTop: 6 }}>${leg.map(([c, l]) => html`<span key=${l} style=${{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><i style=${{ width: 16, height: 12, borderRadius: 3, background: c, display: 'inline-block', border: '1px solid rgba(0,0,0,.12)' }}></i>${l}</span>`)}<span style=${{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><i style=${{ width: 16, height: 12, borderRadius: 3, background: '#E9ECEA', display: 'inline-block' }}></i>sem outorga</span></div></div>
+    <div class="c5" style=${{ minWidth: 0 }}><div class="scroll-x"><table class="tbl"><thead><tr><th>Município</th><th class="r">Volume (hm³)</th><th class="r">Ajustada (ha)</th><th class="r">Simplificada (ha)</th></tr></thead>
+      <tbody>${top.map(r => html`<tr key=${r.m.n} style=${{ cursor: 'pointer' }} onClick=${() => onPick(r.m)}><td>${r.m.n}<div style=${{ fontSize: 11, color: 'var(--muted)' }}>${r.b}</div></td><td class="r num">${f2(r.v / 1e6)}</td><td class="r num">${f2(r.aj)}</td><td class="r num">${f2(r.si)}</td></tr>`)}
+      <tr style=${{ fontWeight: 700 }}><td>Ceará (${com.length} municípios)</td><td class="r num">${f2(sum(com.map(r => r.v)) / 1e6)}</td><td class="r num">${f2(sum(com.map(r => r.aj)))}</td><td class="r num">${f2(sum(com.map(r => r.si)))}</td></tr></tbody></table></div>
+      <div class="note">A área ajustada muda de um município para outro porque a chuva efetiva das culturas perenes usa a normal climatológica municipal. Positivo: a cultura e o sistema escolhidos irrigariam mais hectares do que a premissa simplificada (q × horas × dias); negativo, menos.</div></div></div></div>`;
+}
+// registros repetidos no arquivo da COGERH (mesmo ponto, uso, volume e vazão): ficam fora de todas as somas
+let OUTG_DUP_ = null; const outgDup = () => { if (OUTG_DUP_) return OUTG_DUP_; const C = OUTG.cols, d = new Uint8Array(OUTG.n), vis = new Set(); let n = 0;
+  for (let k = 0; k < OUTG.n; k++) { const key = C.x[k] + '|' + C.y[k] + '|' + C.u[k] + '|' + C.v[k] + '|' + C.q[k]; if (vis.has(key)) { d[k] = 1; n++; } else vis.add(key); } d.n = n; return OUTG_DUP_ = d; };
 function AreaIrrigavelOutorga({ mn }) {
   const C = OUTG.cols, cat = OUTG.cat, N = OUTG.n;
   const [esc, setEsc] = useState('ce'), [mun, setMun] = useState(mn || 'Limoeiro do Norte'), [bac, setBac] = useState('Baixo Jaguaribe');
   const [uso, setUso] = useState('IRRIGACAO'), [man, setMan] = useState('todos'), [ano, setAno] = useState('hoje');
   const [vMin, setVMin] = useState(''), [vMax, setVMax] = useState(''), [qMin, setQMin] = useState(''), [qMax, setQMax] = useState('');
-  const [q, setQ] = useState(3.5), [hd, setHd] = useState(16), [dias, setDias] = useState(365), [dedup, setDedup] = useState(false);
+  const [q, setQ] = useState(3.5), [hd, setHd] = useState(16), [dias, setDias] = useState(365);
   const [cult, setCult] = useState('Banana'), [sis, setSis] = useState('gotejamento'), [pePct, setPePct] = useState(60), [ciclos, setCiclos] = useState(2), [verMod, setVerMod] = useState(false);
   const iM = GEO.mun.findIndex(m => m.n === mun);
   const ativa = k => { if (cat.sit[C.s[k]] === 'ISENTO DE OUTORGA') return false; if (ano === 'hoje') return !(C.f[k] >= 0 && C.f[k] < OUTG_HOJE);
@@ -4199,9 +4224,9 @@ function AreaIrrigavelOutorga({ mn }) {
       if (man !== 'todos' && cat.tipo[C.t[k]] !== man) continue; if (!ativa(k)) continue;
       if (esc === 'bac' && aioBac()[C.b[k]] !== bac) continue; if (esc === 'mun' && C.m[k] !== iM) continue;
       const qls = C.q[k] / 100; if (vMin !== '' && C.v[k] < +vMin) continue; if (vMax !== '' && C.v[k] > +vMax) continue; if (qMin !== '' && qls < +qMin) continue; if (qMax !== '' && qls > +qMax) continue;
-      const key = C.x[k] + '|' + C.y[k] + '|' + C.u[k] + '|' + C.v[k] + '|' + C.q[k]; if (vis.has(key)) { d++; if (dedup) continue; } else vis.set(key, k);
+      if (outgDup()[k]) { d++; continue; }
       r.push(k); }
-    return { sel: r, dups: d }; }, [esc, mun, bac, uso, man, ano, vMin, vMax, qMin, qMax, dedup]);
+    return { sel: r, dups: d }; }, [esc, mun, bac, uso, man, ano, vMin, vMax, qMin, qMax]);
   const Vm3 = sel.reduce((s, k) => s + C.v[k], 0), Vhm3 = Vm3 / 1e6, Hano = hd * dias, Qmed = Vm3 / Math.max(Hano, 1e-9), A = Qmed / q;
   const A365 = Vm3 / (q * hd * 365), A360 = Vm3 / (q * hd * 360);
   const QoutM3h = sel.reduce((s, k) => s + C.q[k] / 100, 0) * 3.6, Aq = QoutM3h / q;
@@ -4211,6 +4236,7 @@ function AreaIrrigavelOutorga({ mn }) {
   const perene = ciclo === 'P', ETo = perene ? ET0A : ET0SECA * ciclo, ETc = kc * ETo * (perene ? 1 : ciclos);
   const Pe = perene ? Math.min(Pn * pePct / 100, ETc) : 0, Nliq = Math.max(0, ETc - Pe), Vliq = Nliq * 10, Vbr = Vliq / Ea;
   const Aaj = Vbr > 0 ? Vm3 / Vbr : null, qEq = Vbr / Math.max(Hano, 1e-9);
+  const vbrMun = m => { const Pm = (m && m.pnorm) || Pn, PeM = perene ? Math.min(Pm * pePct / 100, ETc) : 0; return Math.max(0, ETc - PeM) * 10 / Ea; };
   // consistência
   const qMed = sel.length ? d3.median(sel, k => C.v[k] / Math.max(C.q[k] / 100 * 3.6, 1e-9)) : null; // horas/ano implícitas (V/Q)
   const chk = [
@@ -4219,14 +4245,14 @@ function AreaIrrigavelOutorga({ mn }) {
     ['Período de operação', dias === 365 || dias === 360, `${dias} dias/ano${dias === 365 || dias === 360 ? '' : ' (fora de 360 ou 365: confira o cenário)'}`],
     ['Horas por dia entre 1 e 24', hd > 0 && hd <= 24, `${f2(hd)} h/dia`],
     ['Vazão de referência por hectare positiva', q > 0, `${f2(q)} m³/h/ha`],
-    ['Outorgas duplicadas (mesmo ponto, uso, volume e vazão)', dups === 0 || dedup, `${dups} registros repetidos${dedup ? ' removidos da soma' : ' incluídos na soma'}`],
+    ['Outorgas duplicadas (mesmo ponto, uso, volume e vazão) fora da soma', true, `${nf(dups)} registros repetidos excluídos neste filtro (${nf(outgDup().n)} no arquivo inteiro)`],
     ['Volume corresponde ao período', true, ano === 'hoje' ? 'outorgas vigentes hoje, com volume anual' : `outorgas vigentes em algum mês de ${ano}, com volume anual`],
     ['Soma conferida', Math.abs(Vm3 - sel.reduce((s, k) => s + C.v[k], 0)) < 1, `${nf(sel.length)} outorgas somadas · horas implícitas (V ÷ vazão) na mediana: ${f2(qMed)} h/ano`]];
   // por bacia e município (mesmos filtros, sem o recorte territorial)
   const porMun = useMemo(() => { const a = GEO.mun.map(() => ({ n: 0, v: 0, q: 0 })); for (let k = 0; k < N; k++) {
       if (uso !== 'todos' && cat.uso[C.u[k]] !== uso) continue; if (uso === 'todos' && cat.uso[C.u[k]] === 'LANCAMENTO_DE_EFLUENTES') continue; if (man !== 'todos' && cat.tipo[C.t[k]] !== man) continue; if (!ativa(k)) continue;
       const qls = C.q[k] / 100; if (vMin !== '' && C.v[k] < +vMin) continue; if (vMax !== '' && C.v[k] > +vMax) continue; if (qMin !== '' && qls < +qMin) continue; if (qMax !== '' && qls > +qMax) continue;
-      const m = C.m[k]; if (m < 0) continue; a[m].n++; a[m].v += C.v[k]; a[m].q += qls * 3.6; } return a; }, [uso, man, ano, vMin, vMax, qMin, qMax]);
+      if (outgDup()[k]) continue; const m = C.m[k]; if (m < 0) continue; a[m].n++; a[m].v += C.v[k]; a[m].q += qls * 3.6; } return a; }, [uso, man, ano, vMin, vMax, qMin, qMax]);
   const areaDe = v => v / (q * hd * dias);
   const munRows = GEO.mun.map((m, i) => ({ m, b: BAC_OF(m.r), ...porMun[i], A: areaDe(porMun[i].v) })).filter(r => r.n > 0).sort((a, b) => b.A - a.A);
   const bacRows = BAC_N.map(b => { const rs = munRows.filter(r => r.b === b); return { b, n: sum(rs.map(r => r.n)), v: sum(rs.map(r => r.v)), q: sum(rs.map(r => r.q)) }; }).filter(r => r.n).map(r => ({ ...r, A: areaDe(r.v) })).sort((a, b) => b.A - a.A);
@@ -4248,7 +4274,6 @@ function AreaIrrigavelOutorga({ mn }) {
     <div class="row" style=${{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 8 }}>
       ${Inp('Vazão de referência (q)', q, v => setQ(v === '' ? 0 : v), 0.1, 'm³/h/ha')}${Inp('Operação (Hd)', hd, v => setHd(v === '' ? 0 : v), 1, 'h/dia', 70)}
       <label class="f">Dias por ano (D)<span class="row" style=${{ gap: 6 }}><span class="seg">${[365, 360].map(d => html`<button key=${d} aria-pressed=${dias === d} onClick=${() => setDias(d)}>${d}</button>`)}</span><input type="number" value=${dias} min="1" max="366" onInput=${e => setDias(+e.target.value || 0)} style=${{ width: 70 }} aria-label="Dias por ano" /></span></label>
-      <label class="chk" style=${{ fontSize: 12.5 }}><input type="checkbox" checked=${dedup} onChange=${e => setDedup(e.target.checked)} /> Remover outorgas duplicadas (${dups})</label>
       <button class="btn" onClick=${() => { setQ(3.5); setHd(16); setDias(365); }}>Cenário-base (3,5 · 16 h · 365 d)</button></div>
     <div class="kpis" style=${{ marginTop: 12 }}>
       <${Kpi} l=${'Volume outorgado · ' + rot} v=${f2(Vhm3)} u=" hm³/ano" s=${f2(Vm3) + ' m³/ano · ' + nf(sel.length) + ' outorgas'} />
@@ -4272,7 +4297,8 @@ function AreaIrrigavelOutorga({ mn }) {
         ${passo('e', 'Volume bruto', 'V(bruto) = V(líquido) ÷ Ea', f2(Vliq) + ' ÷ ' + f2(Ea) + ' = ' + f2(Vbr) + ' m³/ha/ano')}
         ${passo('f', 'Área tecnicamente ajustada', 'A = V(outorgado) ÷ V(bruto)', f2(Vm3) + ' ÷ ' + f2(Vbr) + ' = ' + f2(Aaj) + ' ha')}
       </tbody></table></div>
-      <div class="note">Vazão por hectare implícita nessa cultura e sistema: ${f2(qEq)} m³/h/ha em ${f2(Hano)} h/ano (premissa simplificada: ${f2(q)}). Kc e ciclo da tabela de coeficientes da plataforma (FAO-56); ETo de ${esc === 'mun' ? 'Ceará (média estadual)' : 'Ceará (média estadual)'} e chuva normal ${m0 ? 'do município' : 'média dos municípios'} (${f2(Pn)} mm). Solo, disponibilidade hídrica e volume efetivamente captado ainda não entram no cálculo.</div></div>`}
+      <div class="note">Vazão por hectare implícita nessa cultura e sistema: ${f2(qEq)} m³/h/ha em ${f2(Hano)} h/ano (premissa simplificada: ${f2(q)}). Kc e ciclo da tabela de coeficientes da plataforma (FAO-56); ETo de ${esc === 'mun' ? 'Ceará (média estadual)' : 'Ceará (média estadual)'} e chuva normal ${m0 ? 'do município' : 'média dos municípios'} (${f2(Pn)} mm). Solo, disponibilidade hídrica e volume efetivamente captado ainda não entram no cálculo.</div>
+      <${MapaAreaAjustada} porMun=${porMun} vbrMun=${vbrMun} cult=${cult} sis=${(AIO_SIS.find(x => x[0] === sis) || AIO_SIS[0])[1]} areaSimpl=${areaDe} sel=${esc === 'mun' ? MUNI[mun] : null} onPick=${m => { setEsc('mun'); setMun(m.n); }} /></div>`}
     <div class="grid" style=${{ marginTop: 14 }}>
       <div class="c6" style=${{ minWidth: 0 }}><h3 style=${{ fontSize: 13.5, margin: '0 0 6px' }}>Área irrigada equivalente por município</h3>
         <${GeoMap} height=${360} fill=${m => { const r = porMun[GEO.mun.indexOf(m)]; return r && r.v > 0 ? cs(areaDe(r.v)) : '#E9ECEA'; }} picked=${esc === 'mun' ? MUNI[mun] : null} onPick=${m => { if (m) { setEsc('mun'); setMun(m.n); } }}
