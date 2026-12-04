@@ -30,6 +30,7 @@ SUBPASTAS = [
     "results/vectors",
     "results/reports",
     "results/ultimo",
+    "results/gee",
 ]
 
 PADRAO = {
@@ -50,6 +51,13 @@ PADRAO = {
     "limites": {
         "municipios": "data/limites_territoriais/municipios_ce.gpkg",
         "bacias": "data/limites_territoriais/bacias_ce.gpkg",
+    },
+    "gee": {
+        "projeto": None,              # projeto Google Cloud registrado no Earth Engine (obrigatório)
+        "conta_servico": None,        # opcional: e-mail da conta de serviço
+        "chave_json": None,           # opcional: caminho da chave JSON (fora do repositório)
+        "max_pixels_png": 4096,
+        "max_mb_geotiff": 32,
     },
     "tunel": {
         "habilitado": False,

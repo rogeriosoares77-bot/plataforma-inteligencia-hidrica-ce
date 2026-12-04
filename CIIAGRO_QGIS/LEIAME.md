@@ -165,7 +165,49 @@ exibido na janela do agente e também está em `config\agente.json`.
   `processing\scripts\qgis_toolbox_ndwi_otsu.py`. Isso cria *CIIAGRO · PIHDE-CE → NDWI + Otsu (máscara de água)*,
   que usa o mesmo núcleo do agente.
 
-## 8. Limitações conhecidas
+## 8. Google Earth Engine (API)
+
+O agente usa a biblioteca cliente Python `earthengine-api` (módulo `agente\gee.py`). As chamadas à API REST
+(`computePixels`, `getThumbURL`, `getMapId`) partem do agente, não do navegador. A plataforma mostra o painel
+*Google Earth Engine · processamento em tempo real* em Inteligência → NDVI e relevo (satélite).
+
+**Configuração (uma vez):**
+
+1. Tenha um projeto do Google Cloud com a Earth Engine API ativada e registrado para uso no Earth Engine.
+2. Rode `ferramentas\dependencias.bat` para instalar o `earthengine-api` no Python do QGIS.
+3. Rode `autenticar_gee.bat`. O navegador abre a página de login do Google, onde você faz o login. O agente nunca
+   recebe sua senha; a credencial fica no seu perfil do Windows.
+4. Em `config\agente.json`, preencha `"gee": {"projeto": "id-do-seu-projeto"}`.
+   - Para uma conta de serviço, use também `"conta_servico"` e `"chave_json"` (o caminho da chave).
+   - Não versione a chave.
+5. Rode `iniciar_agente.bat` e abra a plataforma pelo endereço que o agente mostra (`/app`). O painel exibirá
+   *conectado*.
+
+**Rotas** (todas com `Authorization: Bearer <token>`):
+
+| Rota | Função |
+|---|---|
+| `GET /gee/status` | situação da conexão, projeto e tipo de credencial |
+| `POST /gee/conectar` | inicializa ou reinicializa a sessão |
+| `POST /gee/imagem` | PNG da camada (RGB, NDVI, NDWI, NDMI, DEM) na área e no período, com metadados no cabeçalho `X-GEE-Meta` |
+| `POST /gee/tiles` | URL de tiles XYZ para o QGIS (camada XYZ) |
+| `POST /gee/estatisticas` | média, mín., máx., mediana, desvio-padrão, contagem e área por classe no polígono |
+| `POST /gee/serie` | série mensal do índice, média histórica do mês e anomalia |
+| `POST /gee/geotiff` | GeoTIFF com valores reais (`computePixels`, EPSG:4326), limitado por `max_mb_geotiff` |
+| `POST /gee/pacote` | pacote `.json` para importar na versão publicada da plataforma |
+
+**Detalhes do processamento e da versão publicada:**
+
+- **Áreas:**
+  - imóvel: polígono do CAR;
+  - município ou bacia: malha da plataforma;
+  - Ceará: retângulo envolvente.
+- **Imagens:** Sentinel-2 `COPERNICUS/S2_SR_HARMONIZED`, com máscara SCL (nuvem e sombra), em mosaico mediano do
+  período.
+- **Relevo:** `COPERNICUS/DEM/GLO30`.
+- **Resultados:** gravados em `results\gee`.
+- **Versão publicada (claude.ai):** a política de segurança da página bloqueia chamadas externas. Gere o pacote no
+  agente (*Pacote para a plataforma publicada*) e importe-o pelo botão *Importar pacote do Earth Engine*.
 
 - O teste de integração foi executado com processamento real no QGIS 3.34 (Linux) durante o desenvolvimento. No seu
   Windows, com o 3.44, rode `diagnostico_qgis.bat` e `teste_ponta_a_ponta.bat` para confirmar.
@@ -175,3 +217,4 @@ exibido na janela do agente e também está em `config\agente.json`.
 - **Lotes e séries históricas:** o processamento em lote e de séries históricas (etapa 12 da ordem de
   implementação) é o próximo incremento. Por ora, a API aceita várias tarefas em fila
   (`max_tarefas_simultaneas`).
+- **Earth Engine:** as rotas foram testadas com um agente simulado. A conexão real depende da sua conta e do seu projeto Google.

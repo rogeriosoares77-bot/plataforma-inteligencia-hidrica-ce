@@ -18,6 +18,7 @@ import secrets
 import sys
 import tempfile
 import threading
+import time
 import webbrowser
 import zipfile
 from pathlib import Path
@@ -32,7 +33,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from pydantic import BaseModel, Field  # noqa: E402
 
 from agente import __version__, config, qgis_detect, validacao  # noqa: E402
-from agente import pipeline, tunel  # noqa: E402
+from agente import gee, pipeline, tunel  # noqa: E402
+from fastapi.responses import Response  # noqa: E402
 from agente.jobs import Gerenciador  # noqa: E402
 
 CFG = config.carregar()
@@ -43,7 +45,7 @@ ESTADO = {"tunel": None}
 app = FastAPI(title="Agente CIIAGRO_QGIS", version=__version__,
               description="Integração da plataforma PIHDE-CE com o QGIS (qgis_process) — NDWI/Otsu")
 app.add_middleware(CORSMiddleware, allow_origins=ORIGENS, allow_credentials=False,
-                   allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"], max_age=600)
+                   allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"], expose_headers=["X-GEE-Meta", "Content-Disposition"], max_age=600)
 
 
 @app.middleware("http")
@@ -352,6 +354,97 @@ def resultado_download(result_id: str, arquivo: str = "pacote_web"):
     return FileResponse(p, filename=p.name)
 
 
+# ------------------------------------------------------------------ Google Earth Engine
+class ReqGEE(BaseModel):
+    camada: str = Field(..., pattern="^(rgb|ndvi|ndwi|ndmi|hip|som|dec|asp|alt)$")
+    ini: str = Field("2026-09-01", pattern=r"^\d{4}-\d{2}-\d{2}$")
+    fim: str = Field("2026-11-30", pattern=r"^\d{4}-\d{2}-\d{2}$")
+    nuvem: float = Field(20, ge=0, le=100)
+    bbox: list[float] | None = Field(None, min_length=4, max_length=4)
+    largura: int = Field(960, ge=16, le=4096)
+    altura: int = Field(720, ge=16, le=4096)
+    area: dict | None = None
+    escala_m: float | None = Field(None, ge=5, le=5000)
+
+
+class ReqSerie(BaseModel):
+    camada: str = Field("ndvi", pattern="^(ndvi|ndwi|ndmi)$")
+    area: dict
+    ano_ini: int = Field(2019, ge=2017, le=2100)
+    ano_fim: int = Field(2026, ge=2017, le=2100)
+    nuvem: float = Field(40, ge=0, le=100)
+
+
+def _gee(fn):
+    try:
+        return fn()
+    except gee.ErroGEE as e:
+        raise HTTPException(422, str(e))
+    except HTTPException:
+        raise
+    except Exception as e:  # erro devolvido pelo Earth Engine (cota, memória, tempo)
+        raise HTTPException(502, f"Earth Engine: {str(e)[:500]}")
+
+
+@app.get("/gee/status", dependencies=AUT)
+def gee_status():
+    return gee.status()
+
+
+@app.post("/gee/conectar", dependencies=AUT)
+def gee_conectar():
+    return gee.inicializar(forcar=True)
+
+
+@app.post("/gee/imagem", dependencies=AUT)
+def gee_imagem(req: ReqGEE):
+    if not req.bbox:
+        raise HTTPException(422, "bbox obrigatório")
+    png, meta = _gee(lambda: gee.imagem(req.model_dump()))
+    return Response(png, media_type="image/png", headers={"X-GEE-Meta": json.dumps(meta, ensure_ascii=True)[:7000], "Cache-Control": "no-store"})
+
+
+@app.post("/gee/tiles", dependencies=AUT)
+def gee_tiles(req: ReqGEE):
+    return _gee(lambda: gee.tiles(req.model_dump()))
+
+
+@app.post("/gee/estatisticas", dependencies=AUT)
+def gee_estatisticas(req: ReqGEE):
+    if not req.area:
+        raise HTTPException(422, "area obrigatória ({geojson} ou {bbox})")
+    return _gee(lambda: gee.estatisticas(req.model_dump()))
+
+
+@app.post("/gee/serie", dependencies=AUT)
+def gee_serie(req: ReqSerie):
+    return _gee(lambda: gee.serie(req.model_dump()))
+
+
+@app.post("/gee/geotiff", dependencies=AUT)
+def gee_geotiff(req: ReqGEE):
+    if not req.bbox:
+        raise HTTPException(422, "bbox obrigatório")
+    d = req.model_dump()
+    if d.get("escala_m") is None:
+        d.pop("escala_m")
+    dados, meta = _gee(lambda: gee.geotiff(d))
+    nome = f"gee_{req.camada}_{req.ini}_{req.fim}_{int(time.time())}.tif"
+    gee.salvar_resultado(nome, dados)
+    return Response(dados, media_type="image/tiff", headers={"Content-Disposition": f'attachment; filename="{nome}"',
+                                                            "X-GEE-Meta": json.dumps(meta)})
+
+
+@app.post("/gee/pacote", dependencies=AUT)
+def gee_pacote(req: ReqGEE):
+    if not req.bbox:
+        raise HTTPException(422, "bbox obrigatório")
+    p = _gee(lambda: gee.pacote(req.model_dump()))
+    nome = f"gee_pacote_{req.camada}_{int(time.time())}.json"
+    gee.salvar_resultado(nome, json.dumps(p).encode())
+    return JSONResponse(p, headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+
 # ------------------------------------------------------------------ inicialização
 def banner(porta: int):
     print("=" * 72)
@@ -361,6 +454,8 @@ def banner(porta: int):
     print(f" Token de acesso   : {CFG['token']}")
     print(f" Interface local   : http://127.0.0.1:{porta}/app")
     print(" Documentação API  : http://127.0.0.1:%d/docs (use o token em Authorize)" % porta)
+    g = gee.status()
+    print(f" Earth Engine      : {'conectado · projeto ' + str(g.get('projeto')) + ' · ' + str(g.get('modo')) if g.get('ok') else 'não conectado — ' + str(g.get('erro'))[:120]}")
     print("=" * 72)
 
 

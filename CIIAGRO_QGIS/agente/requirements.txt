@@ -2,3 +2,4 @@
 # GDAL, NumPy e PyQGIS vêm da própria instalação do QGIS 3.44.
 fastapi>=0.110,<1
 uvicorn>=0.29,<1
+earthengine-api>=1.4,<2
