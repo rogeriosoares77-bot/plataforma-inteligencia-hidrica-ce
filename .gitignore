@@ -7,3 +7,4 @@ CIIAGRO_QGIS/results/*
 __pycache__/
 *.pyc
 CIIAGRO_QGIS/web/_blob/
+CIIAGRO_QGIS/web/_blob.zip

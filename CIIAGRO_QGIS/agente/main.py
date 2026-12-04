@@ -185,6 +185,22 @@ def interface(request: Request):
                                        "X-Content-Type-Options": "nosniff"})
 
 
+def _extrair_blobs():
+    """Na primeira execução, extrai web/_blob.zip (imagens embutidas da plataforma) para web/_blob."""
+    z = config.RAIZ_AGENTE / "web" / "_blob.zip"
+    d = config.RAIZ_AGENTE / "web" / "_blob"
+    if z.is_file() and not d.is_dir():
+        with zipfile.ZipFile(z) as zf:
+            for n in zf.namelist():
+                b = Path(n).name
+                if len(b) > 33 and all(c in "0123456789abcdef" for c in b[:32]) and b[32] == "." and b[33:] in ("webp", "png", "jpg"):
+                    d.mkdir(parents=True, exist_ok=True)
+                    (d / b).write_bytes(zf.read(n))
+
+
+_extrair_blobs()
+
+
 @app.get("/_blob/{bid}")
 def blob(bid: str):
     """Imagens embutidas da plataforma publicada (asset store do Artifact), servidas localmente de web/_blob."""
