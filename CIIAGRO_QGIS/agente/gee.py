@@ -156,7 +156,8 @@ def indice(img, nome: str):
 
 def dem():
     ee = _ee()
-    return ee.ImageCollection(DEM).select("DEM").mosaic().setDefaultProjection("EPSG:4326", None, 30).rename("altitude")
+    col = ee.ImageCollection(DEM).select("DEM")
+    return col.mosaic().setDefaultProjection(col.first().projection()).rename("altitude")
 
 
 def camada_valores(nome: str, geom, ini: str, fim: str, nuvem: float):
@@ -362,3 +363,352 @@ def salvar_resultado(nome: str, dados: bytes) -> Path:
     f = p / nome
     f.write_bytes(dados)
     return f
+
+
+# ================================================================== integração completa com a plataforma
+# Produtos de satélite que a plataforma exibe e que o agente recalcula no Earth Engine:
+#   geosat    NDVI por município e estação (quadra chuvosa mar–mai; estação seca set–nov) + relevo (Copernicus DEM)
+#   acudes    espelho d'água dos açudes (NDWI + Otsu, cena Sentinel-2 de menor nuvem no período)
+#   dren_rmf  / dren_ce   insumos do motor de drenagem: MDE codificado, uso do solo (Dynamic World) e cor verdadeira
+# Os resultados ficam em results/gee/ovr/<produto>.json e são injetados na página servida em /app
+# (window.__GEE_OVR); para a plataforma publicada, exporte o pacote e importe-o no painel de integração.
+import math
+import secrets
+
+PRODUTOS = ("geosat", "acudes", "dren_rmf", "dren_ce")
+CE_BBOX = [-41.45, -7.9025, -37.1975, -2.75]
+_tarefas: dict = {}
+
+
+def _pasta_ovr() -> Path:
+    p = config.pasta("results/gee/ovr")
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def ovr_salvar(nome: str, obj) -> None:
+    if nome not in PRODUTOS:
+        raise ErroGEE("produto desconhecido")
+    f = _pasta_ovr() / f"{nome}.json"
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    tmp.replace(f)
+
+
+def ovr_todos() -> dict:
+    out = {}
+    for n in PRODUTOS:
+        f = _pasta_ovr() / f"{n}.json"
+        if f.is_file():
+            try:
+                out[n] = json.loads(f.read_text(encoding="utf-8"))
+            except ValueError:
+                pass
+    return out
+
+
+def ovr_resumo() -> dict:
+    out = {}
+    for n in PRODUTOS:
+        f = _pasta_ovr() / f"{n}.json"
+        if f.is_file():
+            out[n] = {"gerado": time.strftime("%Y-%m-%d %H:%M", time.localtime(f.stat().st_mtime)), "kb": round(f.stat().st_size / 1024)}
+    return out
+
+
+def ovr_remover(nome: str) -> None:
+    if nome not in PRODUTOS:
+        raise ErroGEE("produto desconhecido")
+    f = _pasta_ovr() / f"{nome}.json"
+    if f.is_file():
+        f.unlink()
+
+
+def pacote_integracao() -> dict:
+    return {"tipo": "ciiagro-gee-integracao", "versao": 1, "gerado": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "projeto": _estado.get("projeto"), "produtos": ovr_todos()}
+
+
+# ------------------------------------------------------------------ tarefas em segundo plano
+def _iniciar(tipo: str, fn, req: dict) -> dict:
+    _ee()  # falha cedo se o Earth Engine não estiver conectado
+    if any(t["estado"] == "executando" for t in _tarefas.values()):
+        raise ErroGEE("já existe um processamento do Earth Engine em andamento; aguarde")
+    tid = secrets.token_hex(6)
+    t = {"id": tid, "tipo": tipo, "estado": "executando", "progresso": 0, "etapa": "iniciando", "inicio": time.strftime("%H:%M:%S")}
+    _tarefas[tid] = t
+
+    def run():
+        try:
+            r = fn(t, req)
+            t.update(estado="concluida", progresso=100, etapa="concluída", resultado=r)
+        except Exception as e:  # noqa: BLE001
+            t.update(estado="erro", erro=str(e)[:800])
+    threading.Thread(target=run, daemon=True).start()
+    return {"id": tid}
+
+
+def tarefa(tid: str) -> dict:
+    t = _tarefas.get(tid)
+    if not t:
+        raise ErroGEE("tarefa não encontrada (o agente foi reiniciado?)")
+    return {k: v for k, v in t.items() if k != "resultado"} | ({"resumo": t["resultado"].get("_resumo")} if t.get("resultado") else {})
+
+
+def _thumb(img, geom, w: int, h: int, fmt: str = "png") -> str:
+    url = img.getThumbURL({"region": geom, "dimensions": f"{int(w)}x{int(h)}", "crs": "EPSG:4326", "format": fmt})
+    return f"data:image/{'jpeg' if fmt == 'jpg' else fmt};base64," + base64.b64encode(_baixar(url, 30)).decode()
+
+
+def _grade(b, res_m):
+    lat = (b[1] + b[3]) / 2
+    w = (b[2] - b[0]) * 111320 * math.cos(math.radians(lat)) / res_m
+    h = (b[3] - b[1]) * 110574 / res_m
+    return max(1, int(round(w))), max(1, int(round(h)))
+
+
+# ------------------------------------------------------------------ 1. NDVI e relevo por município (GEOSAT)
+def _getinfo_escala(fn, esc: float, t: dict | None = None):
+    """getInfo com nova tentativa em escala mais grossa quando o Earth Engine estoura tempo ou memória."""
+    for k in range(3):
+        try:
+            return fn(esc * (2 ** k)).getInfo()
+        except Exception as e:  # noqa: BLE001
+            m = str(e).lower()
+            if k == 2 or not any(x in m for x in ("timed out", "memory", "too many", "capacity", "deadline")):
+                raise
+            if t is not None:
+                t["etapa"] += f" (nova tentativa a {esc * 2 ** (k + 1):.0f} m)"
+
+
+def _geosat(t: dict, req: dict) -> dict:
+    ee = _ee()
+    feats = req["features"]
+    if not (1 <= len(feats) <= 400):
+        raise ErroGEE("lista de municípios inválida")
+    fcs = []
+    lote = int(req.get("lote", 46))
+    for a in range(0, len(feats), lote):
+        fcs.append((a, ee.FeatureCollection([ee.Feature(ee.Geometry.MultiPolygon(f["coords"], "EPSG:4326", False), {"k": a + i})
+                                             for i, f in enumerate(feats[a:a + lote])])))
+    a0, a1 = int(req.get("ano_ini", 2019)), int(req.get("ano_fim", date.today().year))
+    nc, ns, esc = float(req.get("nuvem_chuva", 30)), float(req.get("nuvem_seca", 10)), float(req.get("escala_m", 100))
+    hoje = date.today()
+    estacoes = [(f"{y}-{e}", f"{y}-{m0}", f"{y}-{m1}", lim) for y in range(a0, a1 + 1)
+                for e, m0, m1, lim in (("chuva", "03-01", "06-01", nc), ("seca", "09-01", "12-01", ns))
+                if date.fromisoformat(f"{y}-{m0}") <= hoje]
+    N, S = len(feats), len(estacoes)
+    n = [[None] * S for _ in range(N)]
+    v = [[0] * S for _ in range(N)]
+    h = [[None] * S for _ in range(N)]
+    tl = [[""] * S for _ in range(N)]
+    sc = {}
+    ce = ee.Geometry.Rectangle(CE_BBOX, "EPSG:4326", False)
+    passos = S * len(fcs) + len(fcs)
+    feito = 0
+    for j, (k, ini, fim, lim) in enumerate(estacoes):
+        t["etapa"] = f"NDVI {k}"
+        col = (ee.ImageCollection(S2).filterBounds(ce).filterDate(ini, fim).filter(ee.Filter.lt("CLOUDY_PIXEL_PERCENTAGE", lim)))
+
+        def mk(img):
+            scl = img.select("SCL")
+            return img.normalizedDifference(["B8", "B4"]).updateMask(scl.eq(4).Or(scl.eq(5))).rename("n")
+        nd = col.map(mk).median()
+        img = ee.Image.cat([nd, ee.Image(1).updateMask(nd.mask()).unmask(0).rename("v"),
+                            nd.lt(0).rename("c0"), nd.gte(0).And(nd.lt(0.2)).rename("c1"),
+                            nd.gte(0.2).And(nd.lt(0.5)).rename("c2"), nd.gte(0.5).rename("c3")])
+        info = ee.Dictionary({"cenas": col.size(), "nuvem": col.aggregate_mean("CLOUDY_PIXEL_PERCENTAGE"),
+                              "d0": ee.Algorithms.If(col.size().gt(0), ee.Date(col.aggregate_min("system:time_start")).format("YYYY-MM-dd"), ""),
+                              "d1": ee.Algorithms.If(col.size().gt(0), ee.Date(col.aggregate_max("system:time_start")).format("YYYY-MM-dd"), "")}).getInfo()
+        sc[k] = {"GEE": [f"{info['cenas']} cenas Sentinel-2 (Earth Engine, mediana)", info["d1"] or ini, round(info["nuvem"] or 0, 1)]}
+        for a, fc in fcs:
+            r = _getinfo_escala(lambda e: img.reduceRegions(fc, ee.Reducer.mean(), e, tileScale=8), esc, t)
+            for f in r["features"]:
+                p = f["properties"]
+                i = int(p["k"])
+                v[i][j] = round(p.get("v") or 0, 3)
+                if p.get("n") is not None and v[i][j] > 0.02:
+                    n[i][j] = round(p["n"], 4)
+                    h[i][j] = [round(p.get(c) or 0, 3) for c in ("c0", "c1", "c2", "c3")]
+                    tl[i][j] = "GEE"
+            feito += 1
+            t["progresso"] = int(95 * feito / passos)
+    t["etapa"] = "relevo (Copernicus DEM GLO-30)"
+    d = dem()
+    sl = ee.Terrain.slope(d)
+    pct = sl.multiply(math.pi / 180).tan().multiply(100)
+    rel = ee.Image.cat([d.rename("alt"), sl.rename("sl"), pct.lt(3).rename("d0"), pct.gte(3).And(pct.lt(8)).rename("d1"),
+                        pct.gte(8).And(pct.lt(20)).rename("d2"), pct.gte(20).And(pct.lt(45)).rename("d3"), pct.gte(45).rename("d4")])
+    red = ee.Reducer.mean().combine(ee.Reducer.minMax(), "", True)
+    dd = [None] * N
+    for a, fc in fcs:
+        r = rel.reduceRegions(fc, red, 90, tileScale=8).getInfo()
+        for f in r["features"]:
+            p = f["properties"]
+            i = int(p["k"])
+            if p.get("alt_mean") is not None:
+                dd[i] = [round(p["alt_mean"], 1), round(p["alt_min"], 1), round(p["alt_max"], 1), round(p["sl_mean"], 3)] + \
+                        [round(p.get(f"d{c}_mean") or 0, 4) for c in range(5)] + [30, 10]
+        feito += 1
+        t["progresso"] = int(95 * feito / passos)
+    seas = [e[0] for e in estacoes]
+    sem = [feats[i].get("nome", str(feats[i]["id"])) for i in range(N) if all(x is None for x in n[i])]
+    return {"ids": [f["id"] for f in feats], "seas": seas, "sc": sc, "n": n, "v": v, "h": h, "t": tl, "d": dd,
+            "meta": {"processado": time.strftime("%d/%m/%Y"), "versao": "gee-1", "nuvem_chuva": nc, "nuvem_seca": ns,
+                     "fonte": f"Google Earth Engine · {S2} (máscara SCL 4/5, mediana por estação) e {DEM}",
+                     "projeto": _estado.get("projeto"), "escala_m": esc, "dem_itens": [DEM]},
+            "_resumo": {"municipios": N, "estacoes": S, "sem_dado": sem[:20]}}
+
+
+def geosat_iniciar(req: dict) -> dict:
+    def fn(t, r):
+        out = _geosat(t, r)
+        ovr_salvar("geosat", {k: v for k, v in out.items() if k != "_resumo"})
+        return out
+    return _iniciar("geosat", fn, req)
+
+
+# ------------------------------------------------------------------ 2. espelho d'água dos açudes (NDWI + Otsu)
+def _otsu(hist: list[float]) -> dict:
+    nb = len(hist)
+    cent = [-1 + 2 * (i + 0.5) / nb for i in range(nb)]
+    tot = sum(hist)
+    if tot <= 0:
+        raise ErroGEE("sem pixels válidos no recorte")
+    mu = sum(c * x for c, x in zip(cent, hist)) / tot
+    var = sum(x * (c - mu) ** 2 for c, x in zip(cent, hist)) / tot
+    best, bi, w0, s0 = -1, 0, 0.0, 0.0
+    for i in range(nb - 1):
+        w0 += hist[i]
+        s0 += hist[i] * cent[i]
+        w1 = tot - w0
+        if w0 == 0 or w1 == 0:
+            continue
+        m0, m1 = s0 / w0, (mu * tot - s0) / w1
+        sb = (w0 / tot) * (w1 / tot) * (m0 - m1) ** 2
+        if sb > best:
+            best, bi = sb, i
+    lim = -1 + 2 * (bi + 1) / nb
+    a = [(c, x) for c, x in zip(cent, hist) if c > lim]
+    b = [(c, x) for c, x in zip(cent, hist) if c <= lim]
+    def mv(p):
+        w = sum(x for _, x in p) or 1
+        m = sum(c * x for c, x in p) / w
+        return m, sum(x * (c - m) ** 2 for c, x in p) / w, w
+    ma, va, wa = mv(a)
+    mb, vb, _ = mv(b)
+    return {"limiar": lim, "eta": best / var if var else 0, "D": math.sqrt(2) * abs(ma - mb) / math.sqrt(va + vb) if va + vb else 0,
+            "fracao_agua": wa / tot, "media_agua": ma, "media_nao_agua": mb}
+
+
+def acude(req: dict) -> dict:
+    ee = _ee()
+    b = req["bbox"]
+    geom = geometria({"bbox": b})
+    ini, fim = _datas(req["ini"], req["fim"])
+    res = float(req.get("res_m", 20))
+    col = (ee.ImageCollection(S2).filterBounds(geom).filterDate(ini, fim)
+           .filter(ee.Filter.lt("CLOUDY_PIXEL_PERCENTAGE", float(req.get("nuvem", 20)))))
+    if col.size().getInfo() == 0:
+        raise ErroGEE("nenhuma cena Sentinel-2 no período com esse limite de nuvens")
+    # dia com menor nuvem média nas cenas que cobrem o recorte
+    dia = ee.Date(col.sort("CLOUDY_PIXEL_PERCENTAGE").first().get("system:time_start")).format("YYYY-MM-dd").getInfo()
+    dcol = col.filterDate(dia, ee.Date(dia).advance(1, "day"))
+    meta = dcol.map(lambda i: ee.Feature(None, {"id": i.get("PRODUCT_ID"), "date": ee.Date(i.get("system:time_start")).format("YYYY-MM-dd'T'HH:mm:ss'Z'"),
+                                                "cloud": i.get("CLOUDY_PIXEL_PERCENTAGE")})).getInfo()
+    img = dcol.mosaic()
+    scl = img.select("SCL")
+    nuv = scl.eq(3).Or(scl.eq(8)).Or(scl.eq(9)).Or(scl.eq(10))
+    ndwi = img.normalizedDifference(["B3", "B8"]).rename("w")
+    val = ndwi.updateMask(nuv.Not())
+    hraw = val.reduceRegion(ee.Reducer.fixedHistogram(-1, 1, 256), geom, res, maxPixels=1e10, tileScale=4).get("w").getInfo()
+    hist = [int(r[1]) for r in hraw]
+    o = _otsu(hist)
+    agua = val.gt(o["limiar"])
+    px = ee.Image.pixelArea()
+    vec = agua.selfMask().reduceToVectors(geometry=geom, scale=res, geometryType="polygon", eightConnected=True,
+                                         maxPixels=1e10, tileScale=4, bestEffort=False)
+    vec = vec.map(lambda f: f.set("a", f.geometry().area(1)))
+    maior = ee.Feature(vec.sort("a", False).first())
+    cont = ee.Dictionary({
+        "agua": px.updateMask(agua).reduceRegion(ee.Reducer.sum(), geom, res, maxPixels=1e10, tileScale=4).get("area"),
+        "esp": maior.get("a"),
+        "nuv": nuv.selfMask().reduceRegion(ee.Reducer.count(), geom, res, maxPixels=1e10, tileScale=4).get("SCL"),
+    }).getInfo()
+    W, H = _grade(b, res)
+    tw = min(720, W)
+    th = max(1, int(round(tw * H / W)))
+    esp = ee.Image(0).byte().paint(ee.FeatureCollection([maior]), 1)
+    tc = img.select(["B4", "B3", "B2"]).visualize(min=200, max=2500, gamma=1.1)
+    ndi = ndwi.visualize(min=-0.6, max=0.4, palette=["8c510a", "bf812d", "dfc27d", "f6e8c3", "c7eae5", "5ab4ac", "2166ac", "053061"]) \
+        .where(nuv, ee.Image.constant([255, 255, 255]).uint8())
+    mk = ee.Image.constant([236, 236, 230]).uint8().where(agua.unmask(0), ee.Image.constant([90, 174, 97]).uint8()) \
+        .where(esp.And(agua.unmask(0)), ee.Image.constant([0, 104, 55]).uint8()).where(nuv, ee.Image.constant([170, 170, 170]).uint8())
+    return {"dia": dia, "res_m": res, "W": W, "H": H, "bbox": b, "lonlat": b,
+            "meta": [{"id": f["properties"]["id"], "date": f["properties"]["date"], "cloud": f["properties"]["cloud"]} for f in meta["features"]],
+            "hist": hist, "otsu": o, "area_agua_ha": round((cont.get("agua") or 0) / 1e4, 2), "area_espelho_ha": round((cont.get("esp") or 0) / 1e4, 2),
+            "px_nuvem": int(cont.get("nuv") or 0), "validos": int(sum(hist)),
+            "img": {"tc": _thumb(tc, geom, tw, th), "ndi": _thumb(ndi, geom, tw, th), "mk": _thumb(mk, geom, tw, th)},
+            "fonte": "Google Earth Engine", "periodo": [ini, fim]}
+
+
+def acudes_iniciar(req: dict) -> dict:
+    def fn(t, r):
+        itens = r["itens"]  # [{"chave": "cast_seca", "bbox": [...], "ini": ..., "fim": ...}]
+        atual = ovr_todos().get("acudes", {})
+        for i, it in enumerate(itens):
+            t["etapa"] = f"açude {it['chave']}"
+            atual[it["chave"]] = acude({**it, "nuvem": r.get("nuvem", 20), "res_m": r.get("res_m", 20)})
+            t["progresso"] = int(95 * (i + 1) / len(itens))
+            ovr_salvar("acudes", atual)
+        return {"_resumo": {k: {"dia": v["dia"], "espelho_ha": v["area_espelho_ha"]} for k, v in atual.items()}}
+    return _iniciar("acudes", fn, req)
+
+
+# ------------------------------------------------------------------ 3. insumos do motor de drenagem
+DW_CLASSE = [1, 5, 4, 4, 4, 4, 2, 3, 4]  # Dynamic World (água, árvores, grama, veg. alagada, cultivo, arbusto, construído, solo, neve) -> classes do motor
+
+
+def drenagem(t: dict, req: dict) -> dict:
+    ee = _ee()
+    b, W, H = req["bbox"], int(req["W"]), int(req["H"])
+    if not (16 <= W <= 4096 and 16 <= H <= 4096):
+        raise ErroGEE("grade inválida")
+    geom = geometria({"bbox": b})
+    ini, fim = _datas(req["ini"], req["fim"])
+    zq, z0 = float(req.get("zq", 0.5)), float(req.get("z0", -10))
+    t["etapa"] = "MDE"
+    v = dem().subtract(z0).divide(zq).round().clamp(0, 65535)
+    demv = ee.Image.cat([v.divide(256).floor(), v.mod(256), ee.Image(0)]).rename(["r", "g", "b"]).visualize(bands=["r", "g", "b"], min=0, max=255)
+    t["progresso"] = 20
+    t["etapa"] = "uso do solo (Dynamic World)"
+    dw = ee.ImageCollection("GOOGLE/DYNAMICWORLD/V1").filterBounds(geom).filterDate(ini, fim).select("label")
+    if dw.size().getInfo() == 0:
+        raise ErroGEE("sem cenas Dynamic World no período")
+    cls = dw.mode().remap(list(range(9)), DW_CLASSE).rename("c")
+    clsv = ee.Image.cat([cls, ee.Image(0), ee.Image(0)]).rename(["r", "g", "b"]).visualize(bands=["r", "g", "b"], min=0, max=255)
+    t["progresso"] = 45
+    t["etapa"] = "cor verdadeira Sentinel-2"
+    col, med = s2_mosaico(geom, ini, fim, float(req.get("nuvem", 20)))
+    tcv = med.visualize(bands=["B4", "B3", "B2"], min=0.02, max=0.25, gamma=1.1)
+    n = col.size().getInfo()
+    out = {"bb": b, "W": W, "H": H, "zq": zq, "z0": z0,
+           "dem": _thumb(demv, geom, W, H), "cls": _thumb(clsv, geom, W, H), "tc": _thumb(tcv, geom, W, H, "jpg"),
+           "s2": [f"{n} cenas Sentinel-2 SR harmonizado ({ini} a {fim})"],
+           "fonte_dem": "Copernicus DEM GLO-30 via Google Earth Engine (COPERNICUS/DEM/GLO30)",
+           "fonte_s2": f"Uso do solo: Google Dynamic World V1 (moda {ini} a {fim}); cor verdadeira: mediana de {n} cenas Sentinel-2 L2A (Earth Engine)",
+           "nota": f"Dados recalculados no Google Earth Engine (projeto {_estado.get('projeto')}): MDE Copernicus GLO-30 e uso do solo Google Dynamic World V1 (classe mais frequente de {ini} a {fim}), na mesma grade do motor ({W} × {H}).",
+           "selo": f"MDE Copernicus GLO-30 · Dynamic World {ini[:4]}–{fim[:4]} · Earth Engine"}
+    return out
+
+
+def drenagem_iniciar(req: dict) -> dict:
+    nome = req.get("produto")
+    if nome not in ("dren_rmf", "dren_ce"):
+        raise ErroGEE("produto deve ser dren_rmf ou dren_ce")
+
+    def fn(t, r):
+        out = drenagem(t, r)
+        ovr_salvar(nome, out)
+        return {"_resumo": {"grade": [out["W"], out["H"]], "fonte": out["fonte_s2"]}}
+    return _iniciar(nome, fn, req)

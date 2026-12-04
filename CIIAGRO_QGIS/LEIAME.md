@@ -196,6 +196,27 @@ O agente usa a biblioteca cliente Python `earthengine-api` (módulo `agente\gee.
 | `POST /gee/geotiff` | GeoTIFF com valores reais (`computePixels`, EPSG:4326), limitado por `max_mb_geotiff` |
 | `POST /gee/pacote` | pacote `.json` para importar na versão publicada da plataforma |
 
+**Atalho:** `conectar_gee.bat` faz os passos 2 a 5 de uma vez (projeto padrão `ee-rogeriosoares77`; outro projeto: `conectar_gee.bat meu-projeto`).
+
+**Visualizador com motor Earth Engine.** Com o agente conectado, o visualizador (Inteligência → NDVI e relevo) usa por padrão o
+motor *Google Earth Engine*. Cada mudança de área, zoom, camada (RGB, NDVI, DEM, NWI) ou período é renderizada no Earth Engine
+para o enquadramento exato. Isso inclui períodos personalizados e a comparação entre datas.
+
+**Integração dos produtos de satélite da plataforma** (painel *Integração da plataforma com o Google Earth Engine*):
+
+| Produto | Rota | O que recalcula |
+|---|---|---|
+| `geosat` | `POST /gee/integracao/geosat` | NDVI por município e estação, 2019–2026 (mediana Sentinel-2, SCL 4/5), classes de NDVI e relevo (altitude, declividade e classes) dos 184 municípios |
+| `acudes` | `POST /gee/integracao/acudes` | espelho d'água do Castanhão, Orós e Banabuiú (cena de menor nuvem, NDWI, Otsu e maior polígono de água) |
+| `dren_rmf`, `dren_ce` | `POST /gee/integracao/drenagem` | MDE codificado, uso do solo Dynamic World e cor verdadeira, na grade do motor de drenagem |
+
+- **Execução:** cada rota inicia uma tarefa em segundo plano. Acompanhe por `GET /gee/tarefa/{id}`.
+- **Resultados:** ficam em `results\gee\ovr\*.json`. A página `/app` passa a usar esses valores em todas as telas: NDVI, IVHE,
+  cruzamentos, contexto da IA, açudes e drenagem.
+- **Remover um produto:** `DELETE /gee/integracao/{produto}` volta aos dados publicados.
+- **Versão publicada:** `GET /gee/integracao/pacote` gera um arquivo para a plataforma publicada (claude.ai ou Vercel). Importe-o no
+  mesmo painel; ele fica guardado no navegador.
+
 **Detalhes do processamento e da versão publicada:**
 
 - **Áreas:**

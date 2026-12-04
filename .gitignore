@@ -6,3 +6,4 @@ CIIAGRO_QGIS/results/*
 !.gitkeep
 __pycache__/
 *.pyc
+CIIAGRO_QGIS/web/_blob/

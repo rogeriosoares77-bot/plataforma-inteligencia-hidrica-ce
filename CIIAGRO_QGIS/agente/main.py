@@ -45,7 +45,7 @@ ESTADO = {"tunel": None}
 app = FastAPI(title="Agente CIIAGRO_QGIS", version=__version__,
               description="Integração da plataforma PIHDE-CE com o QGIS (qgis_process) — NDWI/Otsu")
 app.add_middleware(CORSMiddleware, allow_origins=ORIGENS, allow_credentials=False,
-                   allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"], expose_headers=["X-GEE-Meta", "Content-Disposition"], max_age=600)
+                   allow_methods=["GET", "POST", "DELETE"], allow_headers=["Authorization", "Content-Type"], expose_headers=["X-GEE-Meta", "Content-Disposition"], max_age=600)
 
 
 @app.middleware("http")
@@ -171,6 +171,9 @@ def interface(request: Request):
         # injeta o token apenas para a página local (mesma origem); nunca no modo túnel
         d = json.dumps({"base": "", "token": CFG["token"], "modo": "local", "versao": __version__})
         boot = f"<script>window.__AGENTE_QGIS={d};</script>"
+        ovr = gee.ovr_todos()
+        if ovr:  # produtos recalculados no Earth Engine substituem os dados embutidos da plataforma
+            boot += "<script>window.__GEE_OVR=" + json.dumps(ovr, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/") + ";</script>"
     if not html.lstrip().lower().startswith("<!doctype"):
         # o arquivo da plataforma é o corpo publicado no Artifact: envolve num documento completo
         html = ('<!doctype html><html lang="pt-BR"><meta charset="utf-8">'
@@ -180,6 +183,19 @@ def interface(request: Request):
         html = html[:i + 6] + boot + html[i + 6:] if i >= 0 else boot + html
     return HTMLResponse(html, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
                                        "X-Content-Type-Options": "nosniff"})
+
+
+@app.get("/_blob/{bid}")
+def blob(bid: str):
+    """Imagens embutidas da plataforma publicada (asset store do Artifact), servidas localmente de web/_blob."""
+    if not (len(bid) == 32 and all(c in "0123456789abcdef" for c in bid)):
+        raise HTTPException(404)
+    for d in (config.RAIZ_AGENTE / "web" / "_blob", config.RAIZ_AGENTE.parent / "_blob"):
+        for ext, mt in ((".webp", "image/webp"), (".png", "image/png"), (".jpg", "image/jpeg")):
+            f = d / (bid + ext)
+            if f.is_file():
+                return FileResponse(f, media_type=mt, headers={"Cache-Control": "max-age=86400"})
+    raise HTTPException(404)
 
 
 @app.get("/health")
@@ -443,6 +459,73 @@ def gee_pacote(req: ReqGEE):
     nome = f"gee_pacote_{req.camada}_{int(time.time())}.json"
     gee.salvar_resultado(nome, json.dumps(p).encode())
     return JSONResponse(p, headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+
+class ReqGeosat(BaseModel):
+    features: list[dict] = Field(..., min_length=1, max_length=400)
+    ano_ini: int = Field(2019, ge=2017, le=2100)
+    ano_fim: int = Field(2026, ge=2017, le=2100)
+    nuvem_chuva: float = Field(30, ge=0, le=100)
+    nuvem_seca: float = Field(10, ge=0, le=100)
+    escala_m: float = Field(100, ge=20, le=1000)
+
+
+class ReqAcudes(BaseModel):
+    itens: list[dict] = Field(..., min_length=1, max_length=40)
+    nuvem: float = Field(20, ge=0, le=100)
+    res_m: float = Field(20, ge=10, le=100)
+
+
+class ReqDren(BaseModel):
+    produto: str = Field(..., pattern="^(dren_rmf|dren_ce)$")
+    bbox: list[float] = Field(..., min_length=4, max_length=4)
+    W: int = Field(..., ge=16, le=4096)
+    H: int = Field(..., ge=16, le=4096)
+    ini: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    fim: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    nuvem: float = Field(20, ge=0, le=100)
+    zq: float = Field(0.5, gt=0, le=10)
+    z0: float = Field(-10, ge=-500, le=500)
+
+
+@app.post("/gee/integracao/geosat", dependencies=AUT)
+def gee_int_geosat(req: ReqGeosat):
+    return _gee(lambda: gee.geosat_iniciar(req.model_dump()))
+
+
+@app.post("/gee/integracao/acudes", dependencies=AUT)
+def gee_int_acudes(req: ReqAcudes):
+    for it in req.itens:
+        if not (isinstance(it.get("chave"), str) and isinstance(it.get("bbox"), list) and it.get("ini") and it.get("fim")):
+            raise HTTPException(422, "cada item precisa de chave, bbox, ini e fim")
+    return _gee(lambda: gee.acudes_iniciar(req.model_dump()))
+
+
+@app.post("/gee/integracao/drenagem", dependencies=AUT)
+def gee_int_dren(req: ReqDren):
+    return _gee(lambda: gee.drenagem_iniciar(req.model_dump()))
+
+
+@app.get("/gee/tarefa/{tid}", dependencies=AUT)
+def gee_tarefa(tid: str):
+    return _gee(lambda: gee.tarefa(tid))
+
+
+@app.get("/gee/integracao", dependencies=AUT)
+def gee_integracao():
+    return {"produtos": gee.ovr_resumo()}
+
+
+@app.get("/gee/integracao/pacote", dependencies=AUT)
+def gee_integracao_pacote():
+    p = gee.pacote_integracao()
+    return JSONResponse(p, headers={"Content-Disposition": 'attachment; filename="ciiagro_gee_integracao.json"'})
+
+
+@app.delete("/gee/integracao/{produto}", dependencies=AUT)
+def gee_integracao_remover(produto: str):
+    _gee(lambda: gee.ovr_remover(produto))
+    return {"ok": True, "produtos": gee.ovr_resumo()}
 
 
 # ------------------------------------------------------------------ inicialização
