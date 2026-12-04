@@ -89,6 +89,9 @@ def carregar() -> dict:
         if ARQ_CONFIG.exists():
             dados = json.loads(ARQ_CONFIG.read_text(encoding="utf-8"))
         _cfg = _mesclar(PADRAO, dados)
+        proj = os.environ.get("CIIAGRO_GEE_PROJETO", "").strip()
+        if proj and all(ch.isalnum() or ch in "-_" for ch in proj) and not _cfg["gee"].get("projeto"):
+            _cfg["gee"]["projeto"] = proj   # definido por conectar_gee.bat
         if not _cfg.get("token"):
             _cfg["token"] = secrets.token_urlsafe(32)
         criar_estrutura(_cfg)
