@@ -71,6 +71,8 @@ function GeoSat({ idx, nome, downloads }) {
   const K = (l, v, s, cat) => html`<div class="kpi"><div class="l">${l}</div><div class="v" style=${{ fontSize: 20 }}>${v}</div><div class="s">${s}</div><div style=${{ marginTop: 4 }}><${GsCat} k=${cat} /></div></div>`;
   const fN = v => v == null ? 'Dado não disponível' : nf(v, 2);
   return html`<div style=${{ display: 'grid', gap: 14 }}>
+    <section style=${{ display: 'grid', gap: 8 }}><div style=${{ borderBottom: '1px solid var(--line)', paddingBottom: 4 }}><h3 style=${{ margin: 0, fontSize: 15 }}>Visualizador geoespacial · satélite, NDVI, DEM e NWI</h3><div style=${{ fontSize: 12, color: 'var(--muted)' }}>Alterne as camadas mantendo o mesmo enquadramento; arraste para mover, role para aproximar</div></div>
+      ${typeof GEOVIS !== 'undefined' ? html`<${GeoVisual} idx=${idx} nome=${nome} downloads=${downloads} />` : html`<div class="note">Imagens do visualizador não carregadas nesta versão.</div>`}</section>
     <div class="note" style=${{ margin: 0 }}>NDVI calculado a partir de imagens <b>Sentinel-2 L2A</b> (bandas B04 e B08, máscara de nuvem e sombra pela banda SCL) e relevo do <b>Copernicus DEM GLO-30</b>, lidos como COG no catálogo STAC do Microsoft Planetary Computer e recortados pela malha municipal do IBGE. Processado em ${GEOSAT.meta.processado}. Escopo: <b>${nome}</b> (${A.n} município${A.n > 1 ? 's' : ''}).</div>
     <div style=${{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: 12 }}>Categorias: ${Object.keys(GS_CAT).map(k => html`<${GsCat} key=${k} k=${k} />`)}</div>
     <div class="grid" style=${{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,170px),1fr))', gap: 10 }}>
@@ -86,7 +88,7 @@ function GeoSat({ idx, nome, downloads }) {
       ${K('Área em alta declividade', nf(A.altaDecl, 0) + ' km²', 'acima de 20% (' + nf(A.altaDecl / A.area * 100, 1) + '% da área)', 'calc')}
       ${K('Potencial de escoamento', A.esc != null ? nf(A.esc, 0) + '/100' : 'Dado não disponível', '60% declividade + 40% falta de cobertura vegetal', 'mod')}
       ${K('Vulnerabilidade hídrica e topográfica', A.vtop != null ? nf(A.vtop, 0) + '/100' : 'Dado não disponível', 'declividade, relevo forte e NDVI', 'mod')}
-      ${K('Acumulação de fluxo e drenagem', 'Não calculado', 'exige processamento hidrológico local do MDE (ETL abaixo, opção --hidrologia)', 'calc')}</div>
+      ${K('Drenagem e acumulação de fluxo', 'MDE ~830 m', 'rede no visualizador acima e no módulo de drenagem; a 30 m exige processamento local (ETL --hidrologia)', 'calc')}</div>
     ${A.semDado.length > 0 && html`<div class="note" style=${{ margin: 0, color: 'var(--warn)' }}>Dado não disponível (sem pixel válido sem nuvem na estação seca ${GS_YF}): ${A.semDado.join(', ')}.</div>`}
     <div class="grid" style=${{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,320px),1fr))', gap: 14 }}>
       <div style=${{ minWidth: 0 }}><b style=${{ fontSize: 13 }}>Série temporal do NDVI · ${nome}</b><${GsSerie} S=${A.sS} C=${A.sC} />
