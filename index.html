@@ -3437,27 +3437,38 @@ const GEE_PROD = [
   ['solo', 'Solos: argila, areia e carbono (SoilGrids)', 'projects/soilgrids-isric/*_mean', '250 m', '—', '—', 'Média 0–30 cm ponderada pela espessura', 'e', 'g/kg'],
   ['indice', 'Índice territorial dos 184 municípios (exporta CSV)', 'todas as anteriores', 'municipal', 'período escolhido', '—', 'reduceRegions: NDVI, chuva, anomalia, declividade, RUSLE, área cultivada', 'i', 'vários'],
 ];
-function geeScript({ mun, cod, ini, fim, nuv, prods }) {
+function geeScript({ mun, cod, ini, fim, nuv, prods, esc = 'mun', cods = [], nomes = [] }) {
+  const esq = t => t.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
   const has = k => prods.includes(k);
   const L = [];
   L.push(`/**** SIGWeb de Inteligência Territorial Agropecuária do Ceará · motor Google Earth Engine
  * Gerado pela Plataforma de Inteligência Hídrica e Desenvolvimento Econômico do Ceará em ${new Date().toLocaleString('pt-BR')}
- * Área: ${mun} (IBGE ${cod}) · período ${ini} a ${fim} · nuvens até ${nuv}%
+ * Área: ${esc === 'mun' ? mun + ' (IBGE ' + cod + ')' : esc === 'bac' ? 'bacia hidrográfica ' + mun + ' (' + cods.length + ' municípios: ' + nomes.join(', ') + ')' : 'Ceará (184 municípios)'} · período ${ini} a ${fim} · nuvens até ${nuv}%
  * Cole no Code Editor (https://code.earthengine.google.com) e clique em Run.
  * Arquitetura: fontes → ETL/API → assets GEE/PostGIS → Earth Engine → serviços (getMapId/tiles, Export) → SIGWeb.
  ****/
 // 1) Limites municipais: suba a malha do IBGE (BR_Municipios_2022, campo CD_MUN) como asset e informe o caminho.
 var ASSET_MUNIS = '';               // ex.: 'projects/SEU_PROJETO/assets/CE_Municipios_2022'
 var ASSET_PONTOS_CAMPO = '';        // pontos de referência com a propriedade 'cultura' (opcional)
-var COD = '${cod}', NOME = '${mun.replace(/'/g, "\\'")}';
+var ESCALA = '${esc}';   // 'mun' = município · 'bac' = bacia hidrográfica (COGERH) · 'ce' = Ceará
+var COD = '${cod}', NOME = '${esq(esc === 'ce' ? 'Ceará' : esc === 'bac' ? 'Bacia ' + mun : mun)}';
+var CODS = ${JSON.stringify(cods)};   // códigos IBGE dos municípios do recorte
+var NOMES = ${JSON.stringify(nomes.map(n => n.normalize('NFD').replace(/[\u0300-\u036f]/g, '')))};   // nomes sem acento (reserva GAUL)
 var INI = '${ini}', FIM = '${fim}', NUVENS = ${nuv};
+// escalas de cálculo crescem com a área para caber nos limites do Earth Engine (as camadas do mapa mantêm a resolução nativa)
+var SC = ${JSON.stringify(esc === 'mun' ? { s2: 20, area: 10, dem: 30, modis: 250, et: 500, chuva: 5000 } : esc === 'bac' ? { s2: 60, area: 30, dem: 90, modis: 250, et: 500, chuva: 5000 } : { s2: 250, area: 100, dem: 250, modis: 500, et: 1000, chuva: 5000 })};
 var munis = ASSET_MUNIS ? ee.FeatureCollection(ASSET_MUNIS).filter(ee.Filter.stringStartsWith('CD_MUN', '23'))
   : ee.FeatureCollection('FAO/GAUL/2015/level2').filter(ee.Filter.eq('ADM1_NAME', 'Ceara'));   // reserva (nomes sem acento)
-var aoi = ASSET_MUNIS ? munis.filter(ee.Filter.eq('CD_MUN', COD)).geometry()
-  : munis.filter(ee.Filter.eq('ADM2_NAME', NOME.normalize('NFD').replace(/[\\u0300-\\u036f]/g, ''))).geometry();
-Map.centerObject(aoi, 10);
+var munisRecorte = ESCALA === 'ce' ? munis
+  : ASSET_MUNIS ? munis.filter(ee.Filter.inList('CD_MUN', CODS))
+  : munis.filter(ee.Filter.inList('ADM2_NAME', NOMES));
+var aoi = ESCALA === 'ce' && !ASSET_MUNIS ? ee.FeatureCollection('FAO/GAUL/2015/level1').filter(ee.Filter.eq('ADM1_NAME', 'Ceara')).geometry()
+  : munisRecorte.union(1).geometry();   // dissolve os limites municipais do recorte
+print('Recorte', NOME, 'municípios encontrados:', munisRecorte.size(), 'área (km²):', aoi.area(100).divide(1e6));
+Map.centerObject(aoi, ESCALA === 'mun' ? 10 : ESCALA === 'bac' ? 8 : 7);
 Map.setOptions('SATELLITE');
 Map.addLayer(ee.Image().paint(aoi, 0, 2), {palette: ['FFD400']}, 'Limite · ' + NOME);
+if (ESCALA !== 'mun') Map.addLayer(ee.Image().paint(munisRecorte, 0, 1), {palette: ['ffffff']}, 'Municípios do recorte', false);
 function meta(nome, asset, res, periodo, tipo) { print(nome, {asset: asset, resolucao: res, periodo: periodo, tipo: tipo}); }`);
   if (has('s2') || has('ndvi') || has('rusle') || has('indice')) L.push(`
 // 2) Sentinel-2 SR Harmonized com máscara de nuvens pela banda SCL
@@ -3484,8 +3495,8 @@ Map.addLayer(ndvi, {min: 0, max: 0.8, palette: PAL_NDVI}, 'NDVI');
 Map.addLayer(evi, {min: 0, max: 0.6, palette: PAL_NDVI}, 'EVI', false);
 Map.addLayer(ndwi.updateMask(ndwi.gt(0)), {min: 0, max: 0.5, palette: ['c6dbef','08306b']}, 'NDWI > 0 (água)', false);
 Map.addLayer(ndmi, {min: -0.3, max: 0.5, palette: ['a50026','fee08b','1a9850']}, 'NDMI (umidade da vegetação)', false);
-print('NDVI médio da área', ndvi.reduceRegion({reducer: ee.Reducer.mean(), geometry: aoi, scale: 20, maxPixels: 1e10}));
-var aguaHa = ndwi.gt(0).multiply(ee.Image.pixelArea()).divide(1e4).reduceRegion({reducer: ee.Reducer.sum(), geometry: aoi, scale: 10, maxPixels: 1e11});
+print('NDVI médio da área', ndvi.reduceRegion({reducer: ee.Reducer.mean(), geometry: aoi, scale: SC.s2, maxPixels: 1e13, tileScale: 4}));
+var aguaHa = ndwi.gt(0).multiply(ee.Image.pixelArea()).divide(1e4).reduceRegion({reducer: ee.Reducer.sum(), geometry: aoi, scale: SC.area, maxPixels: 1e13, tileScale: 4});
 print('Espelho d\\'água detectado (ha, NDWI > 0)', aguaHa);
 // vigor reduzido: NDVI do período menos a mediana do mesmo período no ano anterior
 var ant = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED').filterBounds(aoi).filterDate(ee.Date(INI).advance(-1, 'year'), ee.Date(FIM).advance(-1, 'year'))
@@ -3498,7 +3509,7 @@ var mod = ee.ImageCollection('MODIS/061/MOD13Q1').select('NDVI');
 var anos = ee.List.sequence(2001, ee.Date(FIM).get('year'));
 var serieNdvi = ee.FeatureCollection(anos.map(function (a) {
   var m = mod.filter(ee.Filter.calendarRange(a, a, 'year')).mean().multiply(0.0001);
-  return ee.Feature(null, {ano: a, ndvi: m.reduceRegion({reducer: ee.Reducer.mean(), geometry: aoi, scale: 250, maxPixels: 1e10}).get('NDVI')});
+  return ee.Feature(null, {ano: a, ndvi: m.reduceRegion({reducer: ee.Reducer.mean(), geometry: aoi, scale: SC.modis, maxPixels: 1e13, tileScale: 4}).get('NDVI')});
 }));
 print(ui.Chart.feature.byFeature(serieNdvi, 'ano', 'ndvi').setOptions({title: 'NDVI médio anual · ' + NOME, hAxis: {format: '####'}, vAxis: {title: 'NDVI'}}));`);
   if (has('dem') || has('rusle') || has('indice')) L.push(`
@@ -3538,7 +3549,7 @@ var climo = ee.ImageCollection(ee.List.sequence(1991, 2020).map(function (a) {
 var anomalia = chuva.divide(climo).subtract(1).multiply(100).rename('anomalia');`);
   if (has('chuva')) L.push(`Map.addLayer(chuva, {min: 0, max: 1200, palette: ['ffffcc','a1dab4','41b6c4','225ea8']}, 'Chuva acumulada CHIRPS (mm)', false);
 Map.addLayer(anomalia, {min: -50, max: 50, palette: ['8c510a','f6e8c3','01665e']}, 'Anomalia da chuva (%)');
-print(ui.Chart.image.series(chirps.filterDate(d0, d1), aoi, ee.Reducer.mean(), 5000).setOptions({title: 'Chuva diária média (CHIRPS) · ' + NOME}));
+print(ui.Chart.image.series(chirps.filterDate(d0, d1), aoi, ee.Reducer.mean(), SC.chuva).setOptions({title: 'Chuva diária média (CHIRPS) · ' + NOME}));
 meta('Chuva', 'UCSB-CHG/CHIRPS/DAILY', '~5 km', INI + ' a ' + FIM, 'dado oficial (estimativa satélite + estações)');`);
   if (has('rusle')) L.push(`
 // 8) RUSLE: A = R · K · LS · C · P  (modelo; validar com parcelas e batimetrias)
@@ -3563,7 +3574,7 @@ var Cf = ndvi.multiply(-2).divide(ndvi.multiply(-1).add(1)).exp().clamp(0, 1);
 var A = R.multiply(K).multiply(LS).multiply(Cf).rename('A');
 var classes = A.where(A.lt(5), 1).where(A.gte(5).and(A.lt(10)), 2).where(A.gte(10).and(A.lt(20)), 3).where(A.gte(20).and(A.lt(50)), 4).where(A.gte(50), 5);
 Map.addLayer(classes, {min: 1, max: 5, palette: ['1a9850','a6d96a','fee08b','fc8d59','d73027']}, 'Risco de perda de solo (classes RUSLE)');
-print('Perda de solo média (t/ha·ano)', A.reduceRegion({reducer: ee.Reducer.mean(), geometry: aoi, scale: 30, maxPixels: 1e11}));
+print('Perda de solo média (t/ha·ano)', A.reduceRegion({reducer: ee.Reducer.mean(), geometry: aoi, scale: SC.dem, maxPixels: 1e13, tileScale: 4}));
 meta('RUSLE', 'CHIRPS + SoilGrids + MERIT + Sentinel-2', '30 m', '2001–2024', 'modelo');`);
   if (has('et')) L.push(`
 // 9) ET0 (referência, FAO-56 com ERA5-Land) ≠ ET real (MODIS MOD16): variáveis distintas
@@ -3584,7 +3595,7 @@ var ETr = ee.ImageCollection('MODIS/061/MOD16A2GF').filterDate(INI, FIM).select(
 Map.addLayer(ET0, {min: 600, max: 2200, palette: ['ffffcc','fd8d3c','bd0026']}, 'ET0 referência FAO-56 (mm) · meteorológica', false);
 Map.addLayer(ETr, {min: 0, max: 1200, palette: ['f7fcb9','78c679','004529']}, 'ET real MOD16 (mm) · sensoriamento', false);
 Map.addLayer(ET0.subtract(ETr.reproject(ET0.projection())), {min: 0, max: 2000, palette: ['ffffb2','fd8d3c','bd0026']}, 'Déficit ET0 − ET real (mm)', false);
-print('ET0 (mm) e ET real (mm) no período', ET0.reduceRegion({reducer: ee.Reducer.mean(), geometry: aoi, scale: 11132}), ETr.reduceRegion({reducer: ee.Reducer.mean(), geometry: aoi, scale: 500, maxPixels: 1e10}));
+print('ET0 (mm) e ET real (mm) no período', ET0.reduceRegion({reducer: ee.Reducer.mean(), geometry: aoi, scale: 11132}), ETr.reduceRegion({reducer: ee.Reducer.mean(), geometry: aoi, scale: SC.et, maxPixels: 1e13, tileScale: 4}));
 meta('ET0', 'ECMWF/ERA5_LAND/MONTHLY_AGGR', '~11 km', INI + ' a ' + FIM, 'modelo (Penman-Monteith)');
 meta('ET real', 'MODIS/061/MOD16A2GF', '500 m', INI + ' a ' + FIM, 'dado derivado de sensoriamento');`);
   if (has('umid')) L.push(`
@@ -3607,7 +3618,7 @@ Map.addLayer(ee.ImageCollection('ESA/WorldCover/v200').first().clip(aoi), {}, 'E
 var dwP = ee.ImageCollection('GOOGLE/DYNAMICWORLD/V1').filterBounds(aoi).filterDate(INI, FIM).select('crops').mean().clip(aoi);
 var cultivo = dwP.gt(0.5).selfMask().rename('cultivo');`);
   if (has('agri')) L.push(`Map.addLayer(cultivo, {palette: ['ffbb22']}, 'Áreas potencialmente cultivadas (prob. > 0,5)');
-print('Área potencialmente cultivada (ha)', cultivo.multiply(ee.Image.pixelArea()).divide(1e4).reduceRegion({reducer: ee.Reducer.sum(), geometry: aoi, scale: 10, maxPixels: 1e11}));
+print('Área potencialmente cultivada (ha)', cultivo.multiply(ee.Image.pixelArea()).divide(1e4).reduceRegion({reducer: ee.Reducer.sum(), geometry: aoi, scale: SC.area, maxPixels: 1e13, tileScale: 4}));
 if (ASSET_PONTOS_CAMPO) {   // classificação por cultura só com pontos de campo
   var pts = ee.FeatureCollection(ASSET_PONTOS_CAMPO).filterBounds(aoi).randomColumn('r', 7);
   var est = s2.map(function (i) { return i.addBands(i.normalizedDifference(['B8','B4']).rename('NDVI')); });
@@ -3639,28 +3650,41 @@ var pilha = ndvi.rename('ndvi').addBands(chuva).addBands(anomalia).addBands(decl
 var tabela = pilha.reduceRegions({collection: munis, reducer: ee.Reducer.mean(), scale: 250, tileScale: 4});
 Export.table.toDrive({collection: tabela, description: 'indice_territorial_ce', fileFormat: 'CSV'});
 print('Índice territorial (prévia)', tabela.limit(5));`);
+  if (esc !== 'mun') { const bands = [has('ndvi') || has('s2') ? "ndvi.rename('ndvi')" : null, has('chuva') ? 'chuva' : null, has('chuva') ? 'anomalia' : null, has('dem') ? "decliv.rename('declividade_graus')" : null, has('dem') ? "dem.rename('altitude_m')" : null, has('et') ? "ETr.rename('et_real_mm')" : null, has('agri') ? "cultivo.unmask(0).rename('frac_cultivo')" : null].filter(Boolean);
+    if (bands.length) L.push(`
+// Indicadores por município do recorte (${esc === 'bac' ? 'bacia ' + mun : 'Ceará'}) → tabela e CSV
+var pilhaRecorte = ${bands[0]}${bands.slice(1).map(b => '.addBands(' + b + ')').join('')};
+var porMunicipio = pilhaRecorte.reduceRegions({collection: munisRecorte, reducer: ee.Reducer.mean(), scale: SC.s2 * 5, tileScale: 8});
+print('Indicadores por município (média no polígono)', porMunicipio);
+Export.table.toDrive({collection: porMunicipio, description: 'indicadores_' + ESCALA + '_${sigNm(esc === 'ce' ? 'ceara' : mun)}', fileFormat: 'CSV'});`); }
   L.push(`
 // Publicação: Apps (File → Publish → App) ou getMapId/tiles para o SIGWeb; Export.image.toAsset para camadas usadas pelo PostGIS.`);
   return L.join('\n');
 }
 function SigGEE({ downloads, sel }) {
   const [mun, setMun] = useState(sel || 'Quixeramobim'), [ini, setIni] = useState('2026-01-01'), [fim, setFim] = useState('2026-06-30'), [nuv, setNuv] = useState(20);
+  const [esc, setEsc] = useState('mun'), [bac, setBac] = useState(null);
   const [prods, setProds] = useState(['s2', 'ndvi', 'serie', 'dem', 'dren', 'chuva', 'rusle', 'et', 'umid', 'agri']), [msg, setMsg] = useState('');
-  useEffect(() => { if (sel) setMun(sel); }, [sel]);
-  const M = MUNI[mun] || MUNI['Quixeramobim'];
-  const code = useMemo(() => geeScript({ mun: M.n, cod: M.id, ini, fim, nuv, prods }), [M, ini, fim, nuv, prods]);
+  useEffect(() => { if (sel) { setMun(sel); setEsc('mun'); } }, [sel]);
+  const M = MUNI[mun] || MUNI['Quixeramobim'], B = bac || BAC_OF(M.r);
+  const MS = esc === 'mun' ? [M] : esc === 'bac' ? GEO.mun.filter(m => BAC_OF(m.r) === B).sort((a, b) => a.n.localeCompare(b.n)) : GEO.mun;
+  const nome = esc === 'mun' ? M.n : esc === 'bac' ? B : 'Ceará';
+  const code = useMemo(() => geeScript({ mun: esc === 'bac' ? B : M.n, cod: M.id, ini, fim, nuv, prods, esc, cods: esc === 'ce' ? [] : MS.map(m => m.id), nomes: esc === 'bac' ? MS.map(m => m.n) : esc === 'mun' ? [M.n] : [] }), [M, B, esc, ini, fim, nuv, prods]);
   const copy = async () => { try { await navigator.clipboard.writeText(code); setMsg('Script copiado: cole no Code Editor do Earth Engine.'); } catch (e) { setMsg('Não foi possível copiar; selecione o texto e copie.'); } };
-  const save = async () => { if (!downloads) { setMsg('Download indisponível nesta visualização; use Copiar.'); return; } try { await downloads.save({ filename: `gee-${sigNm(M.n)}-${ini}.txt`, data: code }); setMsg('Script salvo.'); } catch (e) { setMsg(e.code === 'declined' ? 'Download cancelado.' : 'Não foi possível salvar.'); } };
+  const save = async () => { if (!downloads) { setMsg('Download indisponível nesta visualização; use Copiar.'); return; } try { await downloads.save({ filename: `gee-${esc}-${sigNm(nome)}-${ini}.txt`, data: code }); setMsg('Script salvo.'); } catch (e) { setMsg(e.code === 'declined' ? 'Download cancelado.' : 'Não foi possível salvar.'); } };
   return html`<div class="grid">
     <div class="card c4" style=${{ minWidth: 0, display: 'grid', gap: 10, alignContent: 'start' }}><div><h2>Análise no Google Earth Engine</h2><div class="sub">Escolha área, período e produtos: a plataforma gera o script que roda no GEE, onde todo o processamento raster acontece</div></div>
-      <label class="f" for="ge-m"><span>Município (ou clique no mapa do SIGWEB)</span><select id="ge-m" value=${M.n} onChange=${e => setMun(e.target.value)}>${GEO.mun.slice().sort((a, b) => a.n.localeCompare(b.n)).map(m => html`<option key=${m.id} value=${m.n}>${m.n}</option>`)}</select></label>
+      <div><span style=${{ fontSize: 12.5, color: 'var(--muted)' }}>Escala da análise</span><div class="seg" style=${{ display: 'flex', flexWrap: 'wrap', marginTop: 4 }}>${[['mun', 'Município'], ['bac', 'Bacia hidrográfica'], ['ce', 'Ceará']].map(([k, l]) => html`<button key=${k} aria-pressed=${esc === k} onClick=${() => setEsc(k)}>${l}</button>`)}</div></div>
+      ${esc === 'mun' && html`<label class="f" for="ge-m"><span>Município (ou clique no mapa do SIGWEB)</span><select id="ge-m" value=${M.n} onChange=${e => setMun(e.target.value)}>${GEO.mun.slice().sort((a, b) => a.n.localeCompare(b.n)).map(m => html`<option key=${m.id} value=${m.n}>${m.n}</option>`)}</select></label>`}
+      ${esc === 'bac' && html`<label class="f" for="ge-b"><span>Bacia hidrográfica (COGERH)</span><select id="ge-b" value=${B} onChange=${e => setBac(e.target.value)}>${BAC_N.map(b => html`<option key=${b} value=${b}>${b} (${GEO.mun.filter(m => BAC_OF(m.r) === b).length} municípios)</option>`)}</select></label>`}
+      ${esc !== 'mun' && html`<div class="note" style=${{ margin: 0 }}>${esc === 'bac' ? html`<b>${MS.length} municípios da bacia ${B}:</b> ${MS.map(m => m.n).join(', ')}.` : html`<b>Ceará inteiro (184 municípios).</b>`} O script dissolve os limites municipais em um único recorte, calcula as estatísticas em escala adequada à área (${esc === 'bac' ? '60 m para Sentinel-2, 90 m para relevo' : '250 m para Sentinel-2 e relevo'}) e gera a tabela de indicadores por município para exportar em CSV.</div>`}
       <div class="row" style=${{ gap: 8 }}><label class="f" for="ge-i" style=${{ flex: 1 }}><span>Data inicial</span><input id="ge-i" type="date" min="2017-03-28" value=${ini} onInput=${e => setIni(e.target.value)} /></label><label class="f" for="ge-f" style=${{ flex: 1 }}><span>Data final</span><input id="ge-f" type="date" value=${fim} onInput=${e => setFim(e.target.value)} /></label></div>
       <label class="f" for="ge-n"><span>Cobertura máxima de nuvens: <b>${nuv}%</b></span><input id="ge-n" type="range" min="5" max="80" step="5" value=${nuv} onInput=${e => setNuv(Number(e.target.value))} /></label>
       <div><h3 style=${{ fontSize: 13.5, margin: '2px 0 4px' }}>Produtos</h3>${GEE_PROD.map(p => html`<label key=${p[0]} class="chk" style=${{ fontSize: 12.5 }}><input type="checkbox" checked=${prods.includes(p[0])} onChange=${e => setProds(o => e.target.checked ? o.concat(p[0]) : o.filter(x => x !== p[0]))} /> ${p[1]}</label>`)}</div>
       <div class="row" style=${{ gap: 8 }}><button class="btn pri" onClick=${copy}>Copiar script</button><button class="btn" onClick=${save}>Baixar script (.txt)</button><a class="btn" href="https://code.earthengine.google.com/" target="_blank" rel="noopener noreferrer">Abrir Code Editor</a></div>
       ${msg && html`<div class="note" role="status">${msg}</div>`}
       <div class="note">Executar exige conta no Earth Engine (projeto Google Cloud registrado). Para o SIGWeb consumir os resultados sem processar no navegador, publique o script como App ou exponha as camadas por getMapId e Export para assets/PostGIS.</div></div>
-    <div class="card c8" style=${{ minWidth: 0 }}><div class="ch"><div><h2>Script gerado · ${M.n}</h2><div class="sub">${code.split('\n').length} linhas · ${prods.length} produtos · ${ini} a ${fim}</div></div><span class="src">Earth Engine JS</span></div>
+    <div class="card c8" style=${{ minWidth: 0 }}><div class="ch"><div><h2>Script gerado · ${esc === 'bac' ? 'Bacia ' + nome : nome}</h2><div class="sub">${code.split('\n').length} linhas · ${prods.length} produtos · ${ini} a ${fim}</div></div><span class="src">Earth Engine JS</span></div>
       <pre style=${{ maxHeight: 640, overflow: 'auto', fontSize: 11.5, lineHeight: 1.45, background: 'var(--panel2)', padding: 12, borderRadius: 6, margin: 0, whiteSpace: 'pre' }}><code>${code}</code></pre></div>
     <div class="card c12"><h2>Metadados dos produtos</h2><div class="scroll-x"><table class="tbl" style=${{ minWidth: 1000, marginTop: 6 }}><thead><tr><th>Produto</th><th>Asset / ID</th><th>Resolução</th><th>Período</th><th>Frequência</th><th>Metodologia</th><th>Tipo</th><th>Unidade</th></tr></thead>
       <tbody>${GEE_PROD.map(p => html`<tr key=${p[0]}><td style=${{ fontWeight: 600 }}>${p[1]}</td><td style=${{ fontFamily: 'var(--font-m)', fontSize: 11 }}>${p[2]}</td><td>${p[3]}</td><td>${p[4]}</td><td>${p[5]}</td><td>${p[6]}</td><td><span class="pill"><i class="dot" style=${{ background: TIPO[p[7]][1] }}></i>${TIPO[p[7]][0]}</span></td><td>${p[8]}</td></tr>`)}</tbody></table></div></div>
