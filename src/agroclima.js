@@ -427,8 +427,8 @@ function AgroClimaInt({ sample, downloads }) {
       <div class="kpi"><div class="l">Quadra chuvosa ${AGC_YF}</div><div class="v">${now.quadra ? fmtP(now.quadra.a) : '—'}</div><div class="s">${now.verm ? now.verm.v + ' de 4 meses abaixo de 50% da média' : ''}</div></div>
       <div class="kpi"><div class="l">Açudes das bacias</div><div class="v">${nf(agua.pct, 1)}%</div><div class="s">${fmtHm(agua.vol)} de ${fmtHm(agua.cap)}</div></div>
       <div class="kpi"><div class="l">Anos de seca desde 2000</div><div class="v">${seca.length}</div><div class="s">${seca.length ? seca.join(', ') : 'nenhum com chuva ≤ −20%'}</div></div></div>
-    <div class="seg" role="tablist" style=${{ marginBottom: 12, display: 'flex', flexWrap: 'wrap', width: 'fit-content', maxWidth: '100%' }}>${[['resp', 'Respostas-chave'], ['corr', 'Correlações e defasagens'], ['terr', 'Território e vulnerabilidade']].map(([kk, l]) => html`<button key=${kk} role="tab" aria-pressed=${aba === kk} aria-selected=${aba === kk} onClick=${() => setAba(kk)}>${l}</button>`)}</div>
-    ${aba === 'resp' ? respostas : aba === 'corr' ? corrTab : terr}</div>
+    <div class="seg" role="tablist" style=${{ marginBottom: 12, display: 'flex', flexWrap: 'wrap', width: 'fit-content', maxWidth: '100%' }}>${[['resp', 'Respostas-chave'], ['corr', 'Correlações e defasagens'], ['terr', 'Território e vulnerabilidade'], ['geo', 'NDVI e relevo (satélite)']].map(([kk, l]) => html`<button key=${kk} role="tab" aria-pressed=${aba === kk} aria-selected=${aba === kk} onClick=${() => setAba(kk)}>${l}</button>`)}</div>
+    ${aba === 'resp' ? respostas : aba === 'corr' ? corrTab : aba === 'geo' ? html`<${GeoSat} idx=${idx} nome=${F.nome} />` : terr}</div>
     ${(aba === 'resp' || aba === 'corr') && html`<${AIPanel} sample=${sample} title=${'Interpretação por IA · ' + F.nome} context=${ctx} rules=${AGC_AI_RULES} label="Interpretar resultados" />`}</div>`;
 }
 
